@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "TIPS Exporter",
-  "version": "1.21.0",
+  "version": "1.23.0",
   "minimum_chrome_version": "111",
-  "description": "Keep local XENTRY TIPS LIs and attachments updated, preserve older files, and scrub user IDs and download dates from new PDFs.",
+  "description": "Keep local XENTRY TIPS LIs and attachments updated, preserve older files, and scrub user IDs and download dates from new PDFs. Shows hidden workshop-support ratings and WhS rating averages on TIPS cases.",
   "permissions": [
     "storage",
     "unlimitedStorage",
@@ -44,10 +44,38 @@
         "https://xentry.mercedes-benz.com/tips-reader/*"
       ],
       "js": [
-        "pagesize-probe.js"
+        "whs-ratings-core.js",
+        "whs-reveal.js",
+        "whs-ratings.js"
+      ],
+      "css": [
+        "whs-ratings.css"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": true
+    },
+    {
+      "matches": [
+        "https://xentry.mercedes-benz.com/tips-reader/*"
+      ],
+      "js": [
+        "pagesize-probe.js",
+        "case-inspector-core.js",
+        "case-inspector-probe.js"
       ],
       "run_at": "document_start",
       "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://xentry.mercedes-benz.com/tips-reader/*"
+      ],
+      "js": [
+        "case-inspector-core.js",
+        "case-inspector.js"
+      ],
+      "run_at": "document_start"
     },
     {
       "matches": [
@@ -58,6 +86,8 @@
         "pdf-scrubber.js",
         "index-csv.js",
         "documents-client.js",
+        "case-inspector-core.js",
+        "case-inspector.js",
         "content.js"
       ],
       "run_at": "document_idle"

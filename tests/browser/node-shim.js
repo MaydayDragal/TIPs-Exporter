@@ -1,6 +1,6 @@
 // Stand-ins for the few Node features the folder-module tests use, so those tests can run in a Chrome page
-// on a PC without Node (see run-in-chrome.ps1). Only what documents-folder.test.js, document-exceptions.test.js
-// and library-layout.test.js need: assert, Buffer, createHash('sha256'), fs.existsSync, path.join.
+// on a PC without Node (see run-in-chrome.ps1). Only what documents-folder.test.js, document-exceptions.test.js,
+// library-layout.test.js and whs-core.test.js need: assert, Buffer, createHash('sha256'), fs.existsSync, path.join.
 (() => {
   const lines = [];
   const log = (...a) => { lines.push(a.map(x => typeof x === 'string' ? x : String(x)).join(' ')); document.getElementById('out').textContent = lines.join('\n'); };
@@ -79,7 +79,7 @@
   const key = name => name.replace(/^(\.\.?\/)+/, '').replace(/\.js$/, '');
   const require = name => {
     if (modules[name]) return modules[name];
-    const k = key(name), globals = { 'index-csv': 'TIPSIndexCsv', 'documents-client': 'TIPSDocumentsClient', 'documents-folder': 'TIPSDocumentsFolder' };
+    const k = key(name), globals = { 'index-csv': 'TIPSIndexCsv', 'documents-client': 'TIPSDocumentsClient', 'documents-folder': 'TIPSDocumentsFolder', 'whs-ratings-core': 'TipsWhsCore' };
     if (modules[k]) return modules[k];
     if (globals[k] && globalThis[globals[k]]) return globalThis[globals[k]];
     throw new Error('This browser runner has no stand-in for require("' + name + '")');

@@ -2,10 +2,10 @@
 #
 #   powershell -ExecutionPolicy Bypass -File tests\browser\run-in-chrome.ps1
 #
-# It covers the tests that need no simulated TIPS page: documents-folder, document-exceptions and
-# library-layout. The other tests (jsdom simulations of the Reader) still need `npm test`.
+# It covers the tests that need no simulated TIPS page: documents-folder, document-exceptions, library-layout
+# and whs-core. The other tests (jsdom simulations of the Reader) still need `npm test`.
 # Chrome runs with its own throwaway profile, so your open Chrome windows are not touched.
-param([string[]]$Tests = @('documents-folder', 'document-exceptions', 'library-layout'), [string]$Chrome = '')
+param([string[]]$Tests = @('documents-folder', 'document-exceptions', 'library-layout', 'whs-core'), [string]$Chrome = '')
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path (Split-Path $PSScriptRoot)
@@ -29,6 +29,7 @@ try {
 <script src="$(& $url (Join-Path $root 'index-csv.js'))"></script>
 <script src="$(& $url (Join-Path $root 'documents-client.js'))"></script>
 <script src="$(& $url (Join-Path $root 'documents-folder.js'))"></script>
+<script src="$(& $url (Join-Path $root 'whs-ratings-core.js'))"></script>
 <script>__define('helpers/memory-fs', $(& $wrap (Join-Path $root 'tests\helpers\memory-fs.js')));</script>
 <script>__run($(& $wrap (Join-Path $root "tests\$name.test.js")));</script>
 "@
