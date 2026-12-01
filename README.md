@@ -2,7 +2,9 @@
 
 TIPS Exporter keeps a local library of XENTRY TIPS LIs and attachments up to date. It runs inside your logged-in TIPS tab, checks recent index changes, and downloads only changed or missing files into their existing folders. New PDFs undergo required cleanup of `D7MASALL`, download/print stamps and metadata before saving. Older versions and attachments are preserved.
 
-**Contents:** [Install](#install) · [Case Inspector](#case-inspector) · [Shared index folder](#shared-index-folder) · [Saved documents folder](#saved-documents-folder-and-verification) · [LI Library layout](#li-library-layout) · [On the TIPS page](#on-the-tips-page-last-sync-and-refresh) · [What a sync requests](#what-a-sync-requests-from-tips) · [Attachments from earlier versions](#attachments-from-earlier-versions) · [Download LI documents](#download-li-documents) · [PDF scrubbing](#automatic-pdf-scrubbing) · [Bulk export](#advanced-bulk-export) · [Troubleshooting](#troubleshooting) · [For developers](#for-developers)
+**Contents:** [Install](#install) · [Case Inspector](#case-inspector) · [WhS rating](#whs-rating) · [Shared index folder](#shared-index-folder) · [Saved documents folder](#saved-documents-folder-and-verification) · [LI Library layout](#li-library-layout) · [On the TIPS page](#on-the-tips-page-last-sync-and-refresh) · [What a sync requests](#what-a-sync-requests-from-tips) · [Attachments from earlier versions](#attachments-from-earlier-versions) · [Download LI documents](#download-li-documents) · [PDF scrubbing](#automatic-pdf-scrubbing) · [Bulk export](#advanced-bulk-export) · [Troubleshooting](#troubleshooting) · [For developers](#for-developers)
+
+**Version 1.23.0:** the separate **TIPS Reader – Ratings** extension is now part of TIPS Exporter. Hidden workshop-support ratings are shown on cases with a **Hidden** label, and a **WhS rating** panel in the left filter column shows average ratings per case opener and a team ranking. Its saved rating log carries over; remove the separate extension after updating. See [WhS rating](#whs-rating).
 
 **Version 1.22.4:** folder access that Chrome resets (after a restart, or when the last extension page closes unless *Allow on every visit* was chosen) is renewed with one click: Library shows **Allow folder access**, which opens a small window that asks for the index and documents folders and resumes saving the index. Choose *Allow on every visit* when Chrome asks so it does not ask again. Also, automatic sync catches up as soon as a TIPS tab that Chrome put to sleep in the background is shown again (Chrome freezes or discards background tabs to save energy and memory, and a sleeping tab cannot run the 10-minute check). Every timer check now records its outcome, so *automatic sync overdue* names the reason: tab asleep, no TIPS tab open, documents folder needs access, TIPS busy, or the background timer not running.
 
@@ -60,7 +62,7 @@ TIPS Exporter keeps a local library of XENTRY TIPS LIs and attachments up to dat
 
 1. Download this repository with **Code → Download ZIP** and extract it to a permanent folder. Open the extracted repository folder that contains `manifest.json`.
 2. In Chrome, open `chrome://extensions` and switch on **Developer mode** (top right).
-3. Click **Load unpacked** and select the extracted folder that directly contains `manifest.json`. The extension card must show **1.21.0**.
+3. Click **Load unpacked** and select the extracted folder that directly contains `manifest.json`. The extension card must show **1.23.0**.
 4. Optional: pin the extension to the toolbar (puzzle icon, then the pin).
 
 Needs Chrome 111 or newer.
@@ -84,6 +86,25 @@ Bodies must be JSON and no larger than 256 KiB. The observer reads at most 16 bo
 Headers/cookies are not collected. Named authentication fields, bearer strings and signed URL parameters are redacted before the page bridge and again at the viewer boundary. This is **not a general personal-data scrubber**: case text, names, vehicle identifiers and other personal information may remain in copied/exported JSON. Captures stay in this tab's memory until you explicitly export/copy them; reload or tab closure clears them.
 
 The Inspector can only show information XENTRY returns to your browser. It cannot retrieve backend-only messages or fields withheld by the server. The initial schemas are heuristic because saved HTML/MHTML does not include the original API response bodies. Live XENTRY verification is still required to confirm actual rating/message field names.
+
+## WhS rating
+
+TIPS Exporter includes what the separate **TIPS Reader – Ratings** extension did. Nothing needs to be switched on: reload the TIPS tab after updating.
+
+- **Hidden ratings are shown.** When a case's workshop-support rating has been set but XENTRY hides it from your view, TIPS shows the stars anyway, with a grey **Hidden** label beside them. Hover over the label to see the rating. Only the copy of the case data that your own TIPS tab already received is changed; nothing is sent to XENTRY and the case itself is not modified.
+- **WhS rating panel.** A panel at the bottom of the Reader's left filter column shows average WhS ratings per case opener.
+  - **Person:** pick an opener (yourself by default) to see their average for this month, 6 months, 12 months and all time. **By month** lists each month.
+  - **Team:** everyone ranked by average for 6 months, 12 months or all time. Openers with fewer than 3 rated cases are greyed and listed last. Click a name to open their Person view.
+  - **↻** checks for new ratings now. The panel also checks on its own every 10 minutes while the tab is visible.
+- **Save log to CSV…** keeps a copy of the rating log in a CSV file you pick (`case_id, rating, date, opener, modified`). It is rewritten whenever a rating is added. Chrome may ask you to allow the file again after a restart: click **Reconnect**. Choosing an existing CSV merges its ratings in.
+
+**What it requests:** the first time, the panel reads your team's whole case list once and opens each case to read its rating, four at a time. After that it reads only the newest page of the case list and opens just the cases changed since the last check, which is usually none. Cases you open in the Reader are picked up without extra requests. The rating log holds rated cases only.
+
+**Where it is stored:** the rating log (`trr.log.v1`), the last-check mark and the panel's view settings are kept in the XENTRY site's local storage in this browser, under the same names the separate extension used, so its log carries over. Clearing XENTRY's site data removes them; the CSV copy is kept.
+
+**If you used the separate extension:** remove **TIPS Reader – Ratings** in `chrome://extensions`. While it is still installed, its panel is shown and TIPS Exporter's stays out of the way, so the two never sync at the same time.
+
+The [Case Inspector](#case-inspector) shows a revealed rating as visible (`wsRatingVisibility: true`), as the Reader receives it.
 
 ## Shared index folder
 
@@ -369,6 +390,7 @@ After updating, reload the extension and the TIPS tab, then check:
 11. Choose a library built by LI Organizer as the documents folder: **LI Library layout** ticks itself, **Scan & verify** reports no duplicate documents, and a document with a newer indexed version ends up with the new PDF in its folder and the previous one in **Older versions**.
 12. Set **Most documents to request in one sync** to 1 with two documents needing an update: one is processed and the result says one was left for the next sync.
 13. Select a documents folder containing a saved LI with v1–v4. Scan it against an index listing v5: the report should show v5 missing. Update it, then confirm v5 appears beside v1–v4 and older attachments remain. Run again to confirm identical attachments are skipped. Download the inventory CSV.
+14. Open a case whose WhS rating is hidden from you: its stars show with a **Hidden** label. The **WhS rating** panel appears at the bottom of the left filter column on the case list, and **↻** reports *N rated cases saved · checked …*.
 
 ## For developers
 
@@ -379,7 +401,7 @@ npm install
 npm test
 ```
 
-On a PC without Node.js, the folder-module tests (`documents-folder`, `document-exceptions`, `library-layout`) can be run in headless Chrome instead. The tests that simulate the TIPS Reader still need `npm test`.
+On a PC without Node.js, the folder-module tests (`documents-folder`, `document-exceptions`, `library-layout`) and the WhS rating helpers (`whs-core`) can be run in headless Chrome instead. The tests that simulate the TIPS Reader still need `npm test`.
 
 ```
 powershell -ExecutionPolicy Bypass -File tests\browser\run-in-chrome.ps1
