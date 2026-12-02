@@ -4,6 +4,8 @@ TIPS Exporter keeps a local library of XENTRY TIPS LIs and attachments up to dat
 
 **Contents:** [Install](#install) · [Case Inspector](#case-inspector) · [WhS rating](#whs-rating) · [Shared index folder](#shared-index-folder) · [Saved documents folder](#saved-documents-folder-and-verification) · [LI Library layout](#li-library-layout) · [On the TIPS page](#on-the-tips-page-last-sync-and-refresh) · [What a sync requests](#what-a-sync-requests-from-tips) · [Attachments from earlier versions](#attachments-from-earlier-versions) · [Download LI documents](#download-li-documents) · [PDF scrubbing](#automatic-pdf-scrubbing) · [Bulk export](#advanced-bulk-export) · [Troubleshooting](#troubleshooting) · [For developers](#for-developers)
 
+**Version 1.23.1:** library sync saves each LI's details file again. Since 1.16.0, a sync into the documents folder saved new versions as PDF only (`LI…_v3.pdf` without `LI…_v3.json`), although it reads that topic data anyway. In the [LI Library layout](#li-library-layout) the newest version's `LI…_vN.json` is now saved beside its PDF, at no extra request. LIs whose newest version is missing it are caught up by the normal sync with one small request each and no downloads, within **Most documents to request in one sync**. An existing details file is never replaced, and earlier versions' details files are not fetched.
+
 **Version 1.23.0:** the separate **TIPS Reader – Ratings** extension is now part of TIPS Exporter. Hidden workshop-support ratings are shown on cases with a **Hidden** label, and a **WhS rating** panel in the left filter column shows average ratings per case opener and a team ranking. Its saved rating log carries over; remove the separate extension after updating. See [WhS rating](#whs-rating).
 
 **Version 1.22.4:** folder access that Chrome resets (after a restart, or when the last extension page closes unless *Allow on every visit* was chosen) is renewed with one click: Library shows **Allow folder access**, which opens a small window that asks for the index and documents folders and resumes saving the index. Choose *Allow on every visit* when Chrome asks so it does not ask again. Also, automatic sync catches up as soon as a TIPS tab that Chrome put to sleep in the background is shown again (Chrome freezes or discards background tabs to save energy and memory, and a sleeping tab cannot run the 10-minute check). Every timer check now records its outcome, so *automatic sync overdue* names the reason: tab asleep, no TIPS tab open, documents folder needs access, TIPS busy, or the background timer not running.
@@ -62,7 +64,7 @@ TIPS Exporter keeps a local library of XENTRY TIPS LIs and attachments up to dat
 
 1. Download this repository with **Code → Download ZIP** and extract it to a permanent folder. Open the extracted repository folder that contains `manifest.json`.
 2. In Chrome, open `chrome://extensions` and switch on **Developer mode** (top right).
-3. Click **Load unpacked** and select the extracted folder that directly contains `manifest.json`. The extension card must show **1.23.0**.
+3. Click **Load unpacked** and select the extracted folder that directly contains `manifest.json`. The extension card must show **1.23.1**.
 4. Optional: pin the extension to the toolbar (puzzle icon, then the pin).
 
 Needs Chrome 111 or newer.
@@ -178,11 +180,14 @@ What automatic sync then does for each changed document:
 
 | Situation | Result |
 |---|---|
-| A new version (v9) appears in TIPS | `…_v9.pdf` is saved in the document folder; `…_v8.pdf` (and `…_v8.json`) move to **Older versions**. |
+| A new version (v9) appears in TIPS | `…_v9.pdf` and its details file `…_v9.json` are saved in the document folder; `…_v8.pdf` (and `…_v8.json`) move to **Older versions**. |
+| The newest version has no details file (`…_v9.pdf` but no `…_v9.json`) | `…_v9.json` is saved beside it. This takes one small request for the topic data; no PDF or attachment is downloaded. |
 | An earlier version is missing | It is downloaded and filed in **Older versions**. |
 | A version is already in **Older versions** | Skipped; nothing is downloaded. |
 | New or changed attachments | Saved in **Attachments and Links**; existing files are kept and a changed file gets a versioned name. |
 | A document that is not in the library yet | A folder `LI number - Title` is created in its group folder, which is created too if needed. |
+
+**Details files.** `LI…_vN.json` holds the version's TIPS topic data (title, dates, attachment list, revision history); tools such as CUL Reader read it. Only the newest version's details file is fetched: earlier versions keep whatever details files they already have. A details file already in the document folder or in **Older versions** is never replaced, and one is saved only once that version's PDF is in the folder. Archives that don't use the LI Library layout get PDFs and attachments only, as before.
 
 Moving is done as copy, check, then remove, so an interruption never loses a file: at worst an earlier version is still beside the newest one and is filed by the next update. If **Older versions** already holds a different file with the same name, both files are left where they are. An invalid PDF is never moved. Files whose names don't follow `LI…_vN.pdf` (for example `…_v7 (2).pdf`) are left alone.
 
@@ -224,6 +229,7 @@ A sync makes the recent-changes search (usually one request) and then requests o
 |---|---|
 | The index has a newer version or a newer modification date than the folder | Normal updates. |
 | A required version PDF is missing | Versions marked unavailable are not required. |
+| LI Library layout only: the newest version's details file (`…_vN.json`) is missing | One topic-data request; nothing else is downloaded. |
 | An attachment the index expects is missing | See "one attachment, several names" below. |
 | Its last update was interrupted or failed for a temporary reason | Network, session or write errors. |
 | It is indexed but has no folder, and **Download indexed documents missing from this folder** is on | |
@@ -401,7 +407,7 @@ npm install
 npm test
 ```
 
-On a PC without Node.js, the folder-module tests (`documents-folder`, `document-exceptions`, `library-layout`) and the WhS rating helpers (`whs-core`) can be run in headless Chrome instead. The tests that simulate the TIPS Reader still need `npm test`.
+On a PC without Node.js, the folder-module tests (`documents-folder`, `document-exceptions`, `library-layout`), the WhS rating helpers (`whs-core`) and `library-details` can be run in headless Chrome instead. `library-details` drives the content script in a simulated TIPS page (`tests\browser\documents-env.js`, the Chrome counterpart of `tests\helpers\documents-env.js`; PDF scrubbing is a pass-through there). The other tests that simulate the TIPS Reader still need `npm test`.
 
 ```
 powershell -ExecutionPolicy Bypass -File tests\browser\run-in-chrome.ps1

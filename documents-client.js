@@ -72,9 +72,16 @@
     if (!index || +index.version < 2) return false;
     return priorChecked(topic, index) < +index.version - 1;
   }
+  // LI Library layout: the newest version's details file (LI…_vN.json, its topic data) belongs beside its PDF.
+  // Folders synced by 1.16–1.21 got the PDF only. Earlier versions' details files are not asked for.
+  function needsDetails(topic, index) {
+    if (!index || !Array.isArray(topic?.details)) return false;
+    const v = +index.version;
+    return topic.versions.includes(v) && !topic.details.includes(v);
+  }
   function needsUpdate(topic, index) {
     if (!index) return false;
-    if (needsAttachments(topic, index)) return true;
+    if (needsAttachments(topic, index) || needsDetails(topic, index)) return true;
     const excluded = excludedVersions(index);
     for (let v = 1; v <= +index.version; v++) if (!topic.versions.includes(v) && !excluded.includes(v)) return true;
     return false;
@@ -87,5 +94,5 @@
     for (const issue of inventory.issues) rows.push(['# Scan issue',issue]);
     return rows.map(r => r.map(cell).join(',')).join('\r\n') + '\r\n';
   }
-  return { PRIOR_NOTE, priorChecked, portableName, portableIssue, write, needsUpdate, needsAttachments, needsPriorAttachments, excludedVersions, classifyErrors, csv };
+  return { PRIOR_NOTE, priorChecked, portableName, portableIssue, write, needsUpdate, needsDetails, needsAttachments, needsPriorAttachments, excludedVersions, classifyErrors, csv };
 });

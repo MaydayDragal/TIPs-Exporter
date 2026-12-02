@@ -585,7 +585,7 @@
     const run = { token: crypto.randomUUID(), cancel: false, label: 'Scanning saved documents…', i: 0, total: 0 };
     // The owner must answer recovery probes even before start returns its lease.
     S.documentRun = run; S.documentResult = ''; render();
-    const policy = pdfScrubPolicy(), policyKey = JSON.stringify(policy), summary = { topics: 0, pdfs: 0, attachments: 0, skipped: 0, skippedTopics: 0, errors: [] };
+    const policy = pdfScrubPolicy(), policyKey = JSON.stringify(policy), summary = { topics: 0, pdfs: 0, attachments: 0, details: 0, skipped: 0, skippedTopics: 0, errors: [] };
     let started = false, active = null;
     const check = () => { if (run.cancel) throw Error('Folder update stopped.'); };
     try {
@@ -623,9 +623,15 @@
           for (const file of files) {
             check(); const path = file.name.slice(file.name.indexOf('/') + 1);
             if (!file.data.length) { summary.skipped++; continue; }   // an empty attachment has nothing to save; the folder API rejects it
+            if (file.details) {
+              // Only in the LI Library layout (the scan lists details files there), only when this folder lacks it,
+              // and only once the PDF of that version is in the folder (saved just now or already there).
+              const dv = +stats.version;
+              if (!Array.isArray(topic.details) || topic.details.includes(dv) || !(topic.versions.includes(dv) || active.resolvedVersions.includes(dv))) continue;
+            }
             run.label = `${topic.tips} · saving ${path}`; render();
             const saved = await client.write(documentsRequest, run.token, topic.tips, file.version || stats.version, { path, data: file.data }, () => run.cancel);
-            if (saved.skip) summary.skipped++; else if (saved.kind === 'pdf') summary.pdfs++; else summary.attachments++;
+            if (saved.skip) summary.skipped++; else if (saved.kind === 'pdf') summary.pdfs++; else if (saved.kind === 'details') summary.details++; else summary.attachments++;
             if (saved.kind === 'pdf') active.resolvedVersions.push(+/_v(\d+)\.pdf$/i.exec(path)[1]);
           }
           const accounted = topic.versions.includes(+stats.version) || active.resolvedVersions.includes(+stats.version) || excluded.includes(+stats.version) || active.exceptions.some(x => x.version === +stats.version);
@@ -664,6 +670,7 @@
       }
       S.documentResult = run.cancel ? 'Update stopped. Completed files were kept.' : started && !run.total ? 'No documents selected for download. No document requests made. See the inventory for any unresolved discrepancies.' : `${summary.topics} document(s) processed · ${summary.pdfs} PDF(s) and ${summary.attachments} attachment(s) added · ${summary.skipped} unchanged file(s) skipped.`;
       if (summary.priorAttachments) S.documentResult += ` ${summary.priorAttachments} of the attachments came from earlier versions.`;
+      if (summary.details) S.documentResult += ` ${summary.details} details file(s) (.json) saved.`;
       if (summary.heldBack) S.documentResult += ` ${summary.heldBack} more document(s) need updating but were left for the next sync: the limit is ${S.settings.libraryMaxDocuments} per sync.`;
       if (summary.skippedTopics) S.documentResult += ` ${summary.skippedTopics} ${priorAttachments ? 'document(s) already checked for earlier-version attachments' : 'unchanged document(s)'} skipped without TIPS requests.`;
       if (summary.errors.length) S.documentResult += ` ${summary.errors.length} issue(s):\n` + summary.errors.slice(0, 100).join('\n');
@@ -837,6 +844,9 @@
       if (pr.ok) await addDownload(files, errors, stats, `${base}/${safe(item.tips)}_v${v}.pdf`, pr, policy);
       else errors.push(`${item.tips}: ${o?.documentFolder ? 'v' + v : 'current'} PDF HTTP ${pr.status}`);
     }
+    // Documents folder: the topic data read above is also the version's details file, LI…_vN.json (no extra request).
+    // The folder update decides whether to save it (LI Library layout, beside that version's PDF, never over an existing one).
+    if (o?.documentFolder && !unavailableVersion) files.push({ name: `${base}/${safe(item.tips)}_v${v}.json`, data: txt(JSON.stringify(doc, null, 2)), details: true });
 
     const atts = doc.attachments || [], refs = doc.references || [];
     const dir = `${base}/Attachments and Links`, used = new Set(), lines = ['type,filename_or_target,description,created'];

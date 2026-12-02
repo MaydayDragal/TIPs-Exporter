@@ -79,7 +79,7 @@
   const key = name => name.replace(/^(\.\.?\/)+/, '').replace(/\.js$/, '');
   const require = name => {
     if (modules[name]) return modules[name];
-    const k = key(name), globals = { 'index-csv': 'TIPSIndexCsv', 'documents-client': 'TIPSDocumentsClient', 'documents-folder': 'TIPSDocumentsFolder', 'whs-ratings-core': 'TipsWhsCore' };
+    const k = key(name), globals = { 'index-csv': 'TIPSIndexCsv', 'documents-client': 'TIPSDocumentsClient', 'documents-folder': 'TIPSDocumentsFolder', 'whs-ratings-core': 'TipsWhsCore', 'index-folder': 'TIPSIndexFolder' };
     if (modules[k]) return modules[k];
     if (globals[k] && globalThis[globals[k]]) return globalThis[globals[k]];
     throw new Error('This browser runner has no stand-in for require("' + name + '")');
@@ -87,6 +87,9 @@
   const process = { exitCode: 0, exit(code) { if (code) log('ERROR the test ended with exit code ' + code); } };
   const consoleLike = { log, warn: log, error: log };
   // A CommonJS file, wrapped in a function by run-in-chrome.ps1 so its top-level names stay its own.
+  // An extension script as text (base64 UTF-8), for tests\browser\documents-env.js to run in its simulated TIPS page.
+  window.__sources = {};
+  window.__source = (name, base64) => { window.__sources[name] = new TextDecoder().decode(Uint8Array.from(atob(base64), c => c.charCodeAt(0))); };
   window.__define = (name, body) => { const module = { exports: {} }; body(module, module.exports, require, process, consoleLike, '', Buffer); modules[key(name)] = module.exports; };
   window.__run = body => {
     window.addEventListener('unhandledrejection', e => log('ERROR unhandled rejection: ' + (e.reason?.stack || e.reason)));

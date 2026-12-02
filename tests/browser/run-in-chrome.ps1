@@ -2,10 +2,11 @@
 #
 #   powershell -ExecutionPolicy Bypass -File tests\browser\run-in-chrome.ps1
 #
-# It covers the tests that need no simulated TIPS page: documents-folder, document-exceptions, library-layout
-# and whs-core. The other tests (jsdom simulations of the Reader) still need `npm test`.
+# It covers the folder-module tests (documents-folder, document-exceptions, library-layout), whs-core, and
+# library-details, which drives the content script in a simulated TIPS page (tests\browser\documents-env.js).
+# The other tests (jsdom simulations of the Reader) still need `npm test`.
 # Chrome runs with its own throwaway profile, so your open Chrome windows are not touched.
-param([string[]]$Tests = @('documents-folder', 'document-exceptions', 'library-layout', 'whs-core'), [string]$Chrome = '')
+param([string[]]$Tests = @('documents-folder', 'document-exceptions', 'library-layout', 'whs-core', 'library-details'), [string]$Chrome = '')
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path (Split-Path $PSScriptRoot)
@@ -19,6 +20,10 @@ $work = Join-Path $env:TEMP ('tips-exporter-tests-' + [guid]::NewGuid().ToString
 New-Item -ItemType Directory -Force $work | Out-Null
 $url = { param($p) 'file:///' + ($p -replace '\\', '/' -replace ' ', '%20') }
 $wrap = { param($p) "function (module, exports, require, process, console, __dirname, Buffer) {`n" + [IO.File]::ReadAllText($p) + "`n}" }
+# The simulated TIPS page runs the extension's scripts from text (an iframe of a file:// page cannot load them itself).
+$sources = ($('index-csv.js', 'index-folder.js', 'documents-client.js', 'documents-folder.js', 'index-background.js', 'documents-background.js', 'content.js') | ForEach-Object {
+  "<script>__source('$_', '$([Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $root $_))))');</script>"
+}) -join "`n"
 $pass = 0; $fail = 0
 try {
   foreach ($name in $Tests) {
@@ -30,13 +35,16 @@ try {
 <script src="$(& $url (Join-Path $root 'documents-client.js'))"></script>
 <script src="$(& $url (Join-Path $root 'documents-folder.js'))"></script>
 <script src="$(& $url (Join-Path $root 'whs-ratings-core.js'))"></script>
+<script src="$(& $url (Join-Path $root 'index-folder.js'))"></script>
 <script>__define('helpers/memory-fs', $(& $wrap (Join-Path $root 'tests\helpers\memory-fs.js')));</script>
+$sources
+<script>__define('helpers/documents-env', $(& $wrap (Join-Path $root 'tests\browser\documents-env.js')));</script>
 <script>__run($(& $wrap (Join-Path $root "tests\$name.test.js")));</script>
 "@
     [IO.File]::WriteAllText($page, $html, (New-Object Text.UTF8Encoding($false)))
     $dump = Join-Path $work "$name.out.txt"
     $arguments = @('--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
-                   "--user-data-dir=`"$(Join-Path $work 'profile')`"", '--virtual-time-budget=10000', '--dump-dom', "`"$(& $url $page)`"")
+                   "--user-data-dir=`"$(Join-Path $work 'profile')`"", '--virtual-time-budget=60000', '--dump-dom', "`"$(& $url $page)`"")
     $p = Start-Process -FilePath $Chrome -ArgumentList $arguments -RedirectStandardOutput $dump -RedirectStandardError (Join-Path $work "$name.err.txt") -WindowStyle Hidden -PassThru
     if (-not $p.WaitForExit(120000)) { try { $p.Kill() } catch {}; Write-Output "x $name  Chrome did not finish"; $fail++; continue }
     # Chrome's helper processes can still be writing the page dump after the launcher exits: wait for the whole page.

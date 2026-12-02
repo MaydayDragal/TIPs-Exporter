@@ -178,6 +178,58 @@ async function test(name, fn) { try { await fn(); console.log('PASS ' + name); }
     const first = await empty.repo.start('run-one', 10, { index: [{ tips: 'LI83.30-P-000003', tipsId: 203, version: 1, title: 'A/C leak' }], done: {} }, { includeMissing: true });
     assert.equal(first.topics[0].path, '83 Climate control/LI83.30-P-000003 - A_C leak');                      // an empty folder starts with group folders
   });
+  await test('details files: the scan lists them (on top and under earlier versions) only in the library layout', async () => {
+    const e = env(), d = await library([5], [1, 2, 3, 4]);
+    await d.put(`${FOLDER}/${OLD}/${LI}_v3.json`, '{"version":3}');
+    await d.put(`${FOLDER}/${LI}_v5.json`, '{"version":5}');
+    await d.put(`${FOLDER}/LI00.00-P-000001_v5.json`, '{}');                   // another document's number: not this one's
+    await e.repo.connect(d, LIB);
+    const run = await e.repo.start('run-one', 10, { index: [item(5)], done: {} }, {});
+    assert.deepEqual(run.topics[0].details, [3, 5]);
+    assert.equal(run.inventory.rows[0].folderStatus, 'present');              // a details file is never taken for a version PDF
+    await e.repo.end('run-one', 10, {});
+    const plain = env(), archive = await library([1, 2, 3, 4, 5], []);
+    await archive.put(`${FOLDER}/${LI}_v5.json`, '{}');
+    await plain.repo.connect(archive);
+    assert.equal((await plain.repo.start('run-one', 10, { index: [item(5)], done: {} }, {})).topics[0].details, undefined);
+  });
+  await test('details files: the newest version\'s is written beside it, never over one already there or filed below', async () => {
+    const e = env(), d = await library([5], [1, 2, 3, 4]);
+    await e.repo.connect(d, LIB); await e.repo.start('run-one', 10, { index: [item(5)], done: {} }, {});
+    const w = await write(e, `${LI}_v5.json`, '{"version":5}', 5);
+    assert(w.written); assert.equal(w.kind, 'details'); assert.equal(await d.read(`${FOLDER}/${LI}_v5.json`), '{"version":5}');
+    const again = await write(e, `${LI}_v5.json`, '{"version":5,"changed":true}', 5);
+    assert.equal(again.skip, true); assert.equal(again.kind, 'details'); assert.equal(await d.read(`${FOLDER}/${LI}_v5.json`), '{"version":5}');
+    await d.put(`${FOLDER}/${OLD}/${LI}_v4.json`, 'old details');
+    const filed = await write(e, `${LI}_v4.json`, '{"version":4}', 4);
+    assert.equal(filed.skip, true); assert.equal(await d.read(`${FOLDER}/${OLD}/${LI}_v4.json`), 'old details'); assert.equal(await has(d, `${FOLDER}/${LI}_v4.json`), false);
+    assert.equal(d.state.writes.length, 1);
+    assert.equal((await done(e, 5)).filed, 0);                                 // the newest version's details file stays on top
+    assert.equal(await d.read(`${FOLDER}/${LI}_v5.json`), '{"version":5}');
+  });
+  await test('details files: refused for another document, another version, a subfolder, or an archive without the layout', async () => {
+    const e = env(), d = await library([5], [1, 2, 3, 4]);
+    await e.repo.connect(d, LIB); await e.repo.start('run-one', 10, { index: [item(5)], done: {} }, {});
+    await assert.rejects(write(e, 'LI00.00-P-000001_v5.json', '{}', 5), /not allowed/);
+    await assert.rejects(write(e, `${LI}_v4.json`, '{}', 5), /not allowed/);
+    await assert.rejects(write(e, `Attachments and Links/../${LI}_v5.json`, '{}', 5), /not allowed|Invalid/);
+    await e.repo.end('run-one', 10, {});
+    const plain = env(), archive = await library([1, 2, 3, 4, 5], []);
+    await plain.repo.connect(archive); await plain.repo.start('run-one', 10, { index: [item(5)], done: {} }, {});
+    await assert.rejects(write(plain, `${LI}_v5.json`, '{}', 5), /not allowed/);
+    assert.equal(d.state.writes.length + archive.state.writes.length, 0);
+  });
+  await test('details files: a missing newest one makes the document need an update; older ones and other archives do not', async () => {
+    const Client = require('../documents-client');
+    const topic = extra => ({ tips: LI, versions: [1, 2, 3, 4, 5], missingAttachments: [], last: { version: 5, mdate: '2026-11-12', ok: true }, ...extra });
+    assert.equal(Client.needsUpdate(topic({ details: [5] }), item(5)), false);
+    assert.equal(Client.needsUpdate(topic({ details: [1, 3] }), item(5)), true);
+    assert.equal(Client.needsDetails(topic({ details: [] }), item(5)), true);
+    assert.equal(Client.needsUpdate(topic({}), item(5)), false);                          // not the library layout
+    // A newest version that is not in the folder (unavailable in TIPS, say) is not asked for its details file.
+    const gone = item(5, { exceptions: [{ version: 5, kind: 'unavailable', reason: 'Version not available in TIPS', at: '2026-11-12T00:00:00.000Z' }] });
+    assert.equal(Client.needsUpdate(topic({ versions: [1, 2, 3, 4], details: [] }), gone), false);
+  });
   await test('folder names: long titles are cut at a word, and the setting is validated and remembered', async () => {
     const long = 'Instrument cluster message for the driver assistance systems appears although every function works as it should';
     const name = Docs.libraryFolder({ tips: 'li54.71-p-080956', title: long });

@@ -10,6 +10,8 @@
   const PDF = /^([A-Z]{2}\d{2}\.\d{2}-[A-Z]-\d{6})_v([1-9]\d*)\.pdf$/i;
   // LI Library layout: the newest version sits in the document folder, earlier ones (and their details files) in a subfolder.
   const VERSIONED = /^([A-Z]{2}\d{2}\.\d{2}-[A-Z]-\d{6})_v([1-9]\d*)\.(pdf|json)$/i;
+  // The details file of a version: that version's TIPS topic data, saved beside its PDF (LI Library layout only).
+  const DETAILS = /^([A-Z]{2}\d{2}\.\d{2}-[A-Z]-\d{6})_v([1-9]\d*)\.json$/i;
   // Main groups of the document numbering, used to name the group folder of a new document (same list as LI Organizer).
   const GROUPS = { '00': 'Overall vehicle', '01': 'Engine', '03': 'Crank assembly', '05': 'Engine timing', '07': 'Mixture formation', '09': 'Air intake and charging',
     '13': 'Belt drive', '14': 'Intake and exhaust manifolds', '15': 'Engine electrical', '18': 'Engine lubrication', '20': 'Engine cooling', '22': 'Engine mounts',
@@ -162,11 +164,12 @@
         const pdfIds = [...new Set(list.filter(x => x.kind === 'file').map(x => PDF.exec(x.name)?.[1]?.toUpperCase()).filter(Boolean))];
         const tips = hinted || (pdfIds.length === 1 ? pdfIds[0] : null); let topic = null;
         if (tips && path) {
-          const versions = [], invalid = [], notes = [], attachments = [], attachmentHandle = await entry(d, r.attachmentFolder, 'directory');
+          const versions = [], invalid = [], notes = [], attachments = [], details = [], attachmentHandle = await entry(d, r.attachmentFolder, 'directory');
           // LI Library layout: PDFs in the earlier-versions subfolder are versions of this document, not a second folder.
           const earlier = [], olderHandle = r.olderFolder ? await entry(d, r.olderFolder, 'directory') : null;
           if (olderHandle) for await (const f of olderHandle.values()) { if (++visited > 100000) throw Error('Folder scan exceeded 100,000 entries.'); earlier.push(f); }
           for (const f of [...list, ...earlier]) if (f.kind === 'file') {
+            const j = DETAILS.exec(f.name); if (j) { if (j[1].toUpperCase() === tips) details.push(+j[2]); continue; }
             const m = PDF.exec(f.name); if (!m) continue;
             if (m[1].toUpperCase() !== tips) { notes.push(`Unexpected document PDF: ${f.name}`); continue; }
             const version = +m[2]; if (version > 10000) { notes.push(`Invalid PDF version: ${f.name}`); continue; }
@@ -185,7 +188,9 @@
           const last = r.progress?.[tips] || null;
           const expected = expectedAttachments(r, tips, indexByNumber.get(tips));
           const missingAttachments = [...new Set(expected.filter(f => !attachments.some(a => a.size === f.size && (a.path.toLowerCase() === f.path.toLowerCase() || familyOf(a.path) === familyOf(f.path)))).map(f => f.path))];
-          topic = { tips, path, versions: [...new Set(versions)].sort((a,b) => a-b), invalid: [...new Set(invalid)].sort((a,b) => a-b), attachments: attachments.length, attachmentFiles: attachments, missingAttachments, notes, last, baseline: r.baseline?.[tips] || null };
+          topic = { tips, path, versions: [...new Set(versions)].sort((a,b) => a-b), invalid: [...new Set(invalid)].sort((a,b) => a-b), attachments: attachments.length, attachmentFiles: attachments, missingAttachments, notes, last, baseline: r.baseline?.[tips] || null,
+            // Only the LI Library layout keeps details files; other archives have no `details` list, so none is ever asked for.
+            ...(r.olderFolder ? { details: [...new Set(details)].sort((a,b) => a-b) } : {}) };
           if (!found.has(tips)) found.set(tips, []); found.get(tips).push(topic);
         }
         if (!path && tips && pdfIds.length) throw Error('Select the parent containing the document folders, not an individual document folder.');
@@ -321,7 +326,7 @@
         const inventory = await scan(r, snapshot), topics = inventory.topics.map(t => ({ ...t, create: false }));
         if (options.includeMissing) for (const x of snapshot.index || []) {
           const row = inventory.rows.find(a => a.tips === x.tips.toUpperCase());
-          if (row?.folderStatus === 'missing' || options.retryExceptions && row?.folderStatus === 'excluded' && !row.path) topics.push({ tips: x.tips.toUpperCase(), path: r.olderFolder ? (inventory.grouped ? groupFolder(x.tips.toUpperCase(), inventory.rootFolders) + '/' : '') + libraryFolder(x) : topicFolder(x), versions: [], invalid: [], missingAttachments: [], notes: [], create: true, last: null });
+          if (row?.folderStatus === 'missing' || options.retryExceptions && row?.folderStatus === 'excluded' && !row.path) topics.push({ tips: x.tips.toUpperCase(), path: r.olderFolder ? (inventory.grouped ? groupFolder(x.tips.toUpperCase(), inventory.rootFolders) + '/' : '') + libraryFolder(x) : topicFolder(x), versions: [], invalid: [], missingAttachments: [], notes: [], ...(r.olderFolder ? { details: [] } : {}), create: true, last: null });
         }
         const byNumber = new Map((snapshot.index || []).map(x => [x.tips.toUpperCase(), x]));
         for (const t of topics) t.tipsId = byNumber.get(t.tips)?.tipsId;
@@ -331,13 +336,21 @@
         const { r, run } = await lease(token, owner), topic = run.topics.find(t => t.tips === file.tips);
         if (!topic) throw Error('This topic was not planned for the folder update.');
         if (!Number.isSafeInteger(file.size) || file.size < 1 || file.size > 512 * 1048576 || !/^[a-f0-9]{64}$/.test(file.sha256 || '') || !Number.isInteger(file.version) || file.version < 1 || file.version > 10000) throw Error('Invalid file size, checksum or version.');
-        const parts = String(file.path || '').split('/'), pm = parts.length === 1 && PDF.exec(parts[0]);
+        const parts = String(file.path || '').split('/'), pm = parts.length === 1 && PDF.exec(parts[0]), dm = parts.length === 1 && DETAILS.exec(parts[0]);
         const isPdf = !!pm && pm[1].toUpperCase() === topic.tips;
-        if (!isPdf && (parts.length !== 2 || parts[0] !== 'Attachments and Links')) throw Error('File path is not allowed in this topic.');
+        // A details file (LI…_vN.json) only in the LI Library layout, only for this document and only for the version it claims.
+        const isDetails = !!r.olderFolder && !!dm && dm[1].toUpperCase() === topic.tips && +dm[2] === file.version;
+        const kind = isPdf ? 'pdf' : isDetails ? 'details' : 'attachment';
+        if (!isPdf && !isDetails && (parts.length !== 2 || parts[0] !== 'Attachments and Links')) throw Error('File path is not allowed in this topic.');
         // New files only: existing folders keep whatever names they already have.
-        let name = leaf(isPdf ? parts.at(-1) : Client.portableName(parts.at(-1), 'attachment')), d = await subdir(r.handle, topic.path, topic.create), relative = '';
-        if (!isPdf) { d = await entry(d, r.attachmentFolder, 'directory', true); relative = r.attachmentFolder + '/'; }
-        if (isPdf) {
+        let name = leaf(kind !== 'attachment' ? parts.at(-1) : Client.portableName(parts.at(-1), 'attachment')), d = await subdir(r.handle, topic.path, topic.create), relative = '';
+        if (kind === 'attachment') { d = await entry(d, r.attachmentFolder, 'directory', true); relative = r.attachmentFolder + '/'; }
+        if (isDetails) {
+          // Never replaced: one already beside the PDF or filed under earlier versions (whatever it holds) is kept as it is.
+          let existing = await entry(d, name, 'file');
+          if (!existing) { const older = await entry(d, r.olderFolder, 'directory'); if (older) existing = await entry(older, name, 'file'); }
+          if (existing) return { skip: true, path: existing.name, kind };
+        } else if (isPdf) {
           let existing = await entry(d, name, 'file');
           if (!existing && r.olderFolder) { const older = await entry(d, r.olderFolder, 'directory'); if (older) existing = await entry(older, name, 'file'); }
           if (existing) { if (!await validPdf(await existing.getFile())) throw Error(`${name}: existing PDF is empty or invalid; it was preserved. Move it aside to download a replacement.`); return { skip: true, path: existing.name, kind: 'pdf' }; }
@@ -360,8 +373,8 @@
         pending[upload] = { handle, dir: d, name, createdAt: before.lastModified }; await db.put('documentsCleanup', pending);
         let stream;
         try { stream = await handle.createWritable(); } catch (e) { await cleanupPending(); throw e; }
-        uploads.set(upload, { token, owner, tips: topic.tips, dir: d, handle, name, path: relative + name, kind: isPdf ? 'pdf' : 'attachment', stream, createdAt: before.lastModified, offset: 0, size: file.size, sha256: file.sha256 });
-        return { upload, path: relative + name, kind: isPdf ? 'pdf' : 'attachment' };
+        uploads.set(upload, { token, owner, tips: topic.tips, dir: d, handle, name, path: relative + name, kind, stream, createdAt: before.lastModified, offset: 0, size: file.size, sha256: file.sha256 });
+        return { upload, path: relative + name, kind };
       }),
       chunk: (token, owner, id, offset, data) => queue(async () => {
         await lease(token, owner); const u = uploads.get(id);
