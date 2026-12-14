@@ -153,23 +153,49 @@
     if (m) return m[1];
     return lastOpened && Date.now() - lastOpened.at < 10 * 60 * 1000 ? lastOpened.id : '';
   }
+  // Open case header. TIPS shows "Vehicle | Case number | Status" in .casedetail-header for its own cases; for external
+  // cases that row only says "External case, limited reading view". There the number is added in the same style, in
+  // the middle column, with a copy button like TIPS's own.
+  function headerBox(doc, num) {
+    const box = doc.createElement('div');
+    box.className = 'tipsx-casenum tipsx-casenum-head';
+    box.title = 'Case number (added by TIPS Exporter)';
+    const label = doc.createElement('span'); label.textContent = 'Case number'; label.style.cssText = 'font-weight:700;margin-right:8px';
+    const value = doc.createElement('span'); value.className = 'tipsx-casenum-value'; value.textContent = num; value.style.userSelect = 'all';
+    const wrap = doc.createElement('span');
+    const copy = doc.createElement('i');
+    copy.className = 'xy-px-05 xy-i-md xy-i-clipboard tipsx-casenum-copy';
+    copy.title = 'Click to copy content to clipboard'; copy.setAttribute('role', 'button'); copy.tabIndex = 0;
+    copy.style.cursor = 'pointer';
+    const doCopy = async () => {
+      const text = value.textContent;
+      try { await navigator.clipboard.writeText(text); copy.title = 'Copied'; }
+      catch { try { const r = doc.createRange(); r.selectNodeContents(value); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); doc.execCommand('copy'); copy.title = 'Copied'; } catch {} }
+      copy.style.opacity = '0.4'; setTimeout(() => { copy.style.opacity = ''; copy.title = 'Click to copy content to clipboard'; }, 800);
+    };
+    copy.addEventListener('click', e => { e.stopPropagation(); doCopy(); });
+    copy.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); doCopy(); } });
+    wrap.appendChild(copy); box.append(label, value, wrap);
+    return box;
+  }
   function fillHeader(doc, loc) {
     const dlg = doc.querySelector('neo-case-detail'); if (!dlg) return false;
-    const num = openNumber(loc); if (!num) return false;
-    const slot = dlg.querySelector('.casedetail-id span:nth-child(2)');
-    if (slot) {
-      if (slot.textContent.replace(/\s+/g, '')) return false;       // TIPS shows it already
-      return put(slot, num, 'tipsx-casenum-head');
+    let mine = dlg.querySelector('.tipsx-casenum-head');
+    // TIPS shows the number itself (its own cases): never add a second one.
+    const native = [...dlg.querySelectorAll('.casedetail-id')].find(el => !el.classList.contains('tipsx-casenum') && /\d{6,}/.test(el.textContent));
+    if (native) { mine?.remove(); return false; }
+    const num = openNumber(loc); if (!num) { mine?.remove(); return false; }
+    if (mine) {
+      const v = mine.querySelector('.tipsx-casenum-value');
+      if (v && v.textContent !== num) v.textContent = num;
+      return true;
     }
-    let badge = dlg.querySelector('.tipsx-casenum-head');
-    if (badge) { if (badge.textContent !== 'Case ' + num) badge.textContent = 'Case ' + num; return true; }
-    // The dialog's title ("Case communication") in its header; the number goes on the line under it.
-    const title = dlg.querySelector('header h1, header h2, header h3') || dlg.querySelector('h1, h2, h3');
-    if (title && title.textContent.includes(num)) return false;
-    badge = doc.createElement('div');
-    badge.className = 'tipsx-casenum tipsx-casenum-head'; badge.textContent = 'Case ' + num; badge.title = 'Case number (added by TIPS Exporter)';
-    badge.style.cssText = 'font-weight:600;margin-top:4px;user-select:all';
-    if (title && title.parentElement) title.after(badge); else dlg.prepend(badge);
+    const row = dlg.querySelector('.casedetail-header');
+    if (!row) return false;                       // not rendered yet; the observer tries again
+    mine = headerBox(doc, num);
+    let grid = false; try { grid = getComputedStyle(row).display === 'grid'; } catch {}
+    if (grid) mine.style.gridColumn = '2'; else mine.style.cssText += ';display:inline-block;margin-left:auto;margin-right:auto';
+    row.appendChild(mine);
     return true;
   }
   function apply(doc = document, loc = location) {
@@ -191,7 +217,7 @@
   });
   function watch() {
     if (!document.documentElement) return;
-    new MutationObserver(muts => { if (!busy && muts.some(m => ![...m.addedNodes].every(n => n.nodeType === 1 && n.classList?.contains('tipsx-casenum')))) schedule(); })
+    new MutationObserver(muts => { if (!busy && muts.some(m => !m.target.closest?.('.tipsx-casenum') && ![...m.addedNodes].every(n => n.nodeType === 1 && n.classList?.contains('tipsx-casenum')))) schedule(); })
       .observe(document.documentElement, { childList: true, subtree: true, characterData: true });
     schedule();
   }

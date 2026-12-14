@@ -75,18 +75,37 @@ test('never writes page markup: only the digits, as text', async () => {
   assert.equal(doc.querySelectorAll('.row')[1].children[2].textContent.trim(), '');
   dom.window.close();
 });
-test('open case: header shows the number from the address', async () => {
-  const { dom, doc } = env('https://xentry.mercedes-benz.com/tips-reader/search/cases/246094367', '<neo-case-detail><div class="casedetail-id"><span>Case number</span><span></span></div><h2>Symptom: Pre-Safe</h2></neo-case-detail>');
+const EXT = '<neo-case-detail><header><div><div><h2>Case communication</h2></div></div></header><neo-case-chat><div class="xy-mb-2"><div><div class="casedetail-header"><div><span>External case, limited reading view</span></div></div><pre>chat mentions 246094367</pre></div></div></neo-case-chat></neo-case-detail>';
+test('external case: "Case number <n>" with a copy button in the case header row', async () => {
+  const { dom, doc } = env('https://xentry.mercedes-benz.com/tips-reader/search/cases/246094367', EXT);
   await tick();
-  assert.equal(doc.querySelector('.casedetail-id span:nth-child(2)').textContent.trim(), '246094367');
+  const box = doc.querySelector('.casedetail-header .tipsx-casenum-head');
+  assert(box, 'shown in the header row');
+  assert.equal(box.children[0].textContent, 'Case number');
+  assert.equal(box.querySelector('.tipsx-casenum-value').textContent, '246094367');
+  let copied = null;
+  Object.defineProperty(dom.window.navigator, 'clipboard', { value: { writeText: async t => { copied = t; } }, configurable: true });
+  box.querySelector('.tipsx-casenum-copy').click(); await tick(20);
+  assert.equal(copied, '246094367');
+  assert.equal(doc.querySelectorAll('.tipsx-casenum-head').length, 1);
   dom.window.close();
 });
-test('open case without the number in the address: header shows the case the Reader loaded', async () => {
-  const { dom, w, doc } = env('https://xentry.mercedes-benz.com/tips-reader/search/cases/', '<neo-case-detail><header><div><div><h2>Case communication</h2></div></div></header><p>chat mentions 246094367</p></neo-case-detail>');
+test('external case opened from the list (no number in the address): uses the case the Reader loaded, and follows the next case', async () => {
+  const { dom, w, doc } = env('https://xentry.mercedes-benz.com/tips-reader/search/cases/', EXT);
   send(w, rec(1, 'https://xentry.mercedes-benz.com/tips/case-service/api/v1/cases/246094367?lang=en', { id: 246094367, wsTitle: 'Symptom: Pre-Safe' })); await tick();
-  const b = doc.querySelector('neo-case-detail .tipsx-casenum-head');
-  assert(b, 'badge shown'); assert.equal(b.textContent, 'Case 246094367');
-  assert.equal(b.previousElementSibling.tagName, 'H2');
+  assert.equal(doc.querySelector('.tipsx-casenum-value').textContent, '246094367');
+  send(w, rec(2, 'https://xentry.mercedes-benz.com/tips/case-service/api/v1/cases/246100001?lang=en', { id: 246100001, wsTitle: 'Other' })); await tick();
+  assert.equal(doc.querySelector('.tipsx-casenum-value').textContent, '246100001');
+  assert.equal(doc.querySelectorAll('.tipsx-casenum-head').length, 1);
+  dom.window.close();
+});
+test('TIPS\'s own case number row: nothing added, and an earlier added one is removed', async () => {
+  const { dom, doc } = env('https://xentry.mercedes-benz.com/tips-reader/search/cases/247036239', '<neo-case-detail><neo-case-chat><div class="casedetail-header"></div></neo-case-chat></neo-case-detail>');
+  await tick();
+  assert(doc.querySelector('.tipsx-casenum-head'), 'added while TIPS shows none');
+  doc.querySelector('.casedetail-header').insertAdjacentHTML('afterbegin', '<div class="casedetail-vehicle"><span>Vehicle</span><span>4JG1679891A492961</span></div><div class="casedetail-id"><span>Case number</span><span>247036239</span><span></span></div>');
+  await tick();
+  assert.equal(doc.querySelector('.tipsx-casenum-head'), null);
   dom.window.close();
 });
 test('does nothing on topic pages', async () => {
