@@ -58,7 +58,8 @@
       "js": [
         "case-inspector-core.js",
         "case-inspector.js",
-        "case-numbers.js"
+        "case-numbers.js",
+        "case-external.js"
       ],
       "run_at": "document_start"
     },

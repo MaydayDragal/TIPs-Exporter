@@ -92,6 +92,13 @@ The Inspector can only show information XENTRY returns to your browser. It canno
 
 TIPS Reader leaves the *Case number* column of the Cases list empty, and an external case's dialog shows no number (TIPS's own cases show *Vehicle · Case number · Status*; external ones only *External case, limited reading view*). For external cases the number is added to that row in TIPS's style, with a copy button. TIPS Exporter fills both in from the case id in the responses TIPS already sent to the tab (the case search hits and the case the Reader opened), via the same passive page observer as the Case Inspector. It writes only the 9-digit number, as text, and leaves a cell alone when TIPS fills it itself. Pausing capture in the Case Inspector also stops new numbers from appearing.
 
+
+### External cases: attachments and rating
+
+An external case opens in TIPS Reader's *limited reading view*: no attachments and no WhS rating. TIPS Exporter adds both, the way the Reader shows them on its own cases: each attachment as a *New attachment (…)* entry in the case communication, in date order, with its preview (click to open or download), and the **Rating from workshop support (WhS)** stars under the case summary.
+
+The Reader asks TIPS for an external case with your outlet and user, and gets the anonymized view. TIPS Exporter asks once more for the same case without those (`/tips/case-service/api/v1/cases/<number>?lang=en`, the request DiagDesk link also uses), which returns the case with its attachments and rating. One read-only request per opened external case, with your own login. Only the attachments and the rating are shown; nothing else from that answer goes into the page.
+
 ## Shared index folder
 
 1. Open **Library → Folder settings**. You can also open **Extension options** from the extension's Chrome Details page.
