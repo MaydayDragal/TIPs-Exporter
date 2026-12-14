@@ -144,6 +144,33 @@ test('print: no button and nothing left over on the Reader\'s own cases', async 
   dom.window.close();
 });
 
+const OWN = `<neo-case-detail><header><div><div class="xy-d-flex xy-flex-column"><h2>Case communication</h2></div><div class="xy-d-flex"><xy-c-spinner><div><button class="xy-i-star"></button></div></xy-c-spinner><xy-c-spinner><div><button class="xy-i-print xy-i-md"></button></div></xy-c-spinner><xy-c-spinner><div><button class="xy-i-close"></button></div></xy-c-spinner></div></div></header>
+  <neo-case-chat><div class="xy-mb-2"><div><div class="casedetail-header"><div class="casedetail-vehicle"><span>Vehicle</span><span>W1KTEST0000000001</span><span></span></div><div class="casedetail-id"><span>Case number</span><span>247027606</span><span></span></div><div class="casedetail-moddate"><span>Status (last modified)</span><span>12/8/26, 3:47 PM</span></div></div>
+  <div class="xy-width-100 xy-pt-1"><label>(AI) summary</label><pre>sum</pre></div>
+  <div class="xy-input-group xy-d-flex"><b>Your rating from workshop support (WhS):</b><div><p-rating><div class="p-rating-option p-rating-option-active"></div><div class="p-rating-option p-rating-option-active"></div><div class="p-rating-option p-rating-option-active"></div><div class="p-rating-option"></div><div class="p-rating-option"></div></p-rating></div></div></div>
+  <div class="list"><div class="speech-bubble-right"><div style="display:flex"><span><strong>Notification WhS -&gt; workshop</strong> - (unknown) &gt;&gt; D7TEST (Test, Person)</span><span>12/14/26, 2:00 PM</span></div><div class="ql-editor"><p>Hi James,</p><p><br></p><p>Thanks for creating <strong>this</strong> case.</p><p><br></p><p>Best regards,</p><p>Timothy</p><p><a href="javascript:alert(1)">link</a><img src=x onerror="alert(1)"><script>alert(1)</script></p><ul><li>one</li></ul></div></div><div class="xy-p-05"></div>
+  <div class="speech-bubble-right"><div style="display:flex"><span><strong>New attachment (pic.jpg)</strong></span><span><strong><tn-attachment-preview><div><img class="bigpic" src="https://xentry.mercedes-benz.com/ats/public/attachment/v1/read?id=9"></div></tn-attachment-preview></strong></span><span>12/8/26, 12:48 PM</span></div><div class="ql-editor">CUL</div></div></div></div></neo-case-chat></neo-case-detail>`;
+test('print on the Reader\'s own cases: its print button prints the same page, with the text formatted as in the case', async () => {
+  const { dom, w, doc } = env('https://xentry.mercedes-benz.com/tips-reader/search/cases/', OWN);
+  await tick();
+  assert.equal(doc.querySelector('.tipsx-ext-print'), null, 'no extra button: TIPS has its own');
+  const html = w.TipsCaseExternal.printHtml(doc.querySelector('neo-case-detail'), '247027606');
+  assert(!/External case/.test(html));
+  for (const r of [/<td>Vehicle<\/td><td>W1KTEST0000000001<\/td>/, /<td>Case number<\/td><td>247027606<\/td>/, /<td>Status \(last modified\)<\/td><td>12\/8\/26, 3:47 PM<\/td>/,
+    /<td>Your rating from workshop support \(WhS\)<\/td><td>★★★☆☆ \(3 of 5\)<\/td>/, /1 attachment, listed/, /<pre>sum<\/pre>/]) assert.match(html, r);
+  assert.match(html, /<b>Notification WhS -&gt; workshop<\/b> - \(unknown\) &gt;&gt; D7TEST \(Test, Person\)<span>12\/14\/26, 2:00 PM<\/span>/);
+  assert(html.includes('<div class="eb"><p>Hi James,</p><p><br></p><p>Thanks for creating <strong>this</strong> case.</p><p><br></p><p>Best regards,</p><p>Timothy</p><p>link</p><ul><li>one</li></ul></div>'), 'paragraphs, blank lines and bold kept; links, images and scripts dropped');
+  assert.match(html, /<img src="https:\/\/xentry\.mercedes-benz\.com\/ats\/public\/attachment\/v1\/read\?id=9"/);
+  assert(html.indexOf('Notification WhS') < html.indexOf('New attachment (pic.jpg)'), 'same order as shown');
+  // TIPS's own print button is taken over; Shift+click leaves it to TIPS
+  let tips = 0; const nb = doc.querySelector('button.xy-i-print'); nb.addEventListener('click', () => tips++);
+  nb.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true }));
+  assert.equal(tips, 1); assert.equal(doc.querySelector('iframe'), null);
+  nb.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true }));
+  assert.equal(tips, 1, 'TIPS\'s own print not run'); assert(doc.querySelector('iframe'), 'printed through our frame');
+  dom.window.close();
+});
+
 (async () => {
   for (const [name, fn] of tests) {
     try { await fn(); console.log('PASS ' + name); } catch (e) { console.log('FAIL ' + name + ': ' + (e && e.stack || e)); }

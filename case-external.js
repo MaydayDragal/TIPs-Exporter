@@ -11,7 +11,8 @@
  * Order: the limited view prints every entry under one date, but the history the Reader loaded has the real time of
  * each entry. The entries it shows are the history's workshop-facing types, newest first, so each shown entry gets its
  * real time and each attachment goes in at its own time.
- * Print: a print button in the dialog's toolbar (TIPS has one only on its own cases) prints the case as shown.
+ * Print: a print button in the dialog's toolbar (TIPS has one only on its own cases) prints the case as shown. TIPS's own
+ * print button on its own cases prints the same page; Shift+click it for TIPS's own print.
  * Page data is untrusted: text goes in as text, links only to the XENTRY attachment service (/ats/). */
 (() => {
   'use strict';
@@ -158,14 +159,50 @@
   // rating and any loaded attachments), each entry at its real time, through the browser's print dialog.
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const longDate = t => { const d = new Date(t); return isNaN(d) ? '' : d.toLocaleString('en-US', { month: 'numeric', day: 'numeric', year: '2-digit', hour: 'numeric', minute: '2-digit' }); };
+  // An entry's text as TIPS shows it: the editor's paragraphs, line breaks, bold, lists and indents, nothing else
+  // (no links, styles, scripts or other elements; text is escaped).
+  const KEEP = new Set(['P', 'BR', 'STRONG', 'B', 'EM', 'I', 'U', 'S', 'STRIKE', 'UL', 'OL', 'LI', 'SPAN', 'DIV', 'H1', 'H2', 'H3', 'BLOCKQUOTE', 'PRE', 'CODE', 'SUB', 'SUP']);
+  const TAG = { B: 'strong', I: 'em', STRIKE: 's', DIV: 'p', H1: 'h3', H2: 'h3', H3: 'h3' };
+  function richHtml(node) {
+    let out = '';
+    for (const c of node.childNodes) {
+      if (c.nodeType === 3) { out += esc(c.nodeValue); continue; }
+      if (c.nodeType !== 1) continue;
+      const t = c.tagName.toUpperCase();
+      if (t === 'A') { out += richHtml(c); continue; }
+      if (!KEEP.has(t)) continue;
+      if (t === 'BR') { out += '<br>'; continue; }
+      const tag = TAG[t] || t.toLowerCase();
+      const cls = [...c.classList].filter(x => /^ql-(indent-[1-8]|align-(center|right|justify))$/.test(x));
+      const list = c.getAttribute('data-list');
+      if (t === 'LI' && list === 'bullet') cls.push('bullet');
+      out += `<${tag}${cls.length ? ` class="${cls.join(' ')}"` : ''}>${richHtml(c)}</${tag}>`;
+    }
+    return out;
+  }
+  // The case header's fields (Vehicle, Case number, Status) as label/value pairs
+  function headerFields(header) {
+    if (!header) return [];
+    return [...header.children].filter(c => !c.classList.contains('tipsx-casenum')).map(c => {
+      const spans = [...c.children].filter(x => x.tagName === 'SPAN' || x.tagName === 'B' || x.tagName === 'STRONG');
+      return spans.length >= 2 ? [spans[0].textContent.trim(), spans.slice(1).map(x => x.textContent.trim()).filter(Boolean).join(' ')] : null;
+    }).filter(f => f && f[0] && f[1]);
+  }
+  function nativeRating(dlg) {
+    const r = [...dlg.querySelectorAll('p-rating')].find(x => !x.closest('.tipsx-ext'));
+    if (!r) return null;
+    const label = r.closest('.xy-input-group')?.querySelector('b')?.textContent.trim().replace(/:$/, '') || 'Rating';
+    return { label, value: r.querySelectorAll('.p-rating-option-active').length };
+  }
   function printHtml(dlg, id) {
+    const external = isExternal(dlg);
     const header = dlg.querySelector('.casedetail-header');
     const block = header ? header.parentElement : dlg;
     const summary = block.querySelector('pre'), note = block.querySelector('.editor-output');
-    const value = ratingOf(id), f = files.get(id);
-    const reader = [...dlg.querySelectorAll('.speech-bubble, .speech-bubble-right')].filter(b => !b.classList.contains('tipsx-ext'));
-    const times = entryTimes(id, reader);
+    const f = files.get(id);
     const all = [...dlg.querySelectorAll('.speech-bubble, .speech-bubble-right')];
+    const reader = all.filter(b => !b.classList.contains('tipsx-ext'));
+    const times = external ? entryTimes(id, reader) : null;
     const entries = all.map(b => {
       const head = b.firstElementChild, strong = head && head.querySelector('strong');
       const label = strong ? strong.textContent.trim() : '';
@@ -174,27 +211,47 @@
       const i = reader.indexOf(b);
       const when = i >= 0 && times ? longDate(times[i]) : (spans.length > 1 ? spans[spans.length - 1].textContent.trim() : '');
       const body = b.querySelector('.ql-editor');
-      const img = b.classList.contains('tipsx-ext') ? b.querySelector('img.bigpic') : null;
+      const img = b.querySelector('tn-attachment-preview img.bigpic, .tipsx-ext-att img.bigpic');
       const src = img ? safeLink(img.getAttribute('src')) : '';
-      return `<div class="ev${b.classList.contains('speech-bubble-right') ? ' r' : ''}"><div class="eh"><b>${esc(label)}</b>${who ? ' – ' + esc(who) : ''}<span>${esc(when)}</span></div>`
-        + (body && body.textContent.trim() ? `<div class="eb">${esc(body.textContent.trim())}</div>` : '')
+      const html = body ? richHtml(body) : '';
+      return `<div class="ev${b.classList.contains('speech-bubble-right') ? ' r' : ''}"><div class="eh"><b>${esc(label)}</b>${who ? ' - ' + esc(who) : ''}<span>${esc(when)}</span></div>`
+        + (body && body.textContent.trim() ? `<div class="eb">${html}</div>` : '')
         + (src ? `<img src="${esc(src)}" alt="">` : '') + '</div>';
     });
-    const stars = value != null ? '★'.repeat(value) + '☆'.repeat(5 - value) + ` (${value} of 5)` : '';
-    const attNote = !f ? 'Attachments were not loaded. Use “Load attachments” before printing to include them.'
-      : f.state === 'ready' ? (f.attachments.length ? `${f.attachments.length} attachment${f.attachments.length > 1 ? 's' : ''}, listed in the case communication.` : 'This case has no attachments.') : 'Attachments were not loaded.';
+    const rows = [];
+    if (external) {
+      rows.push(['Case number', id]);
+      const value = ratingOf(id);
+      if (value != null) rows.push(['Rating from workshop support (WhS)', value]);
+    } else {
+      for (const [k, v] of headerFields(header)) rows.push([k, v]);
+      if (!rows.some(r => /case number/i.test(r[0]))) rows.unshift(['Case number', id]);
+      const r = nativeRating(dlg);
+      if (r) rows.push([r.label, r.value]);
+    }
+    const cell = v => typeof v === 'number' ? esc('★'.repeat(v) + '☆'.repeat(5 - v) + ` (${v} of 5)`) : esc(v);
+    if (external) {
+      rows.push(['Attachments', !f ? 'Attachments were not loaded. Use “Load attachments” before printing to include them.'
+        : f.state === 'ready' ? (f.attachments.length ? `${f.attachments.length} attachment${f.attachments.length > 1 ? 's' : ''}, listed in the case communication.` : 'This case has no attachments.') : 'Attachments were not loaded.']);
+    } else {
+      const n = dlg.querySelectorAll('tn-attachment-preview').length;
+      rows.push(['Attachments', n ? `${n} attachment${n > 1 ? 's' : ''}, listed in the case communication.` : 'This case has no attachments.']);
+    }
     return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Case ${esc(id)}</title><style>
       body{font:12px/1.45 Arial,sans-serif;color:#000;margin:16mm 14mm}h1{font-size:18px;margin:0 0 4px}.sub{color:#444;margin-bottom:12px}
       table{border-collapse:collapse;margin:8px 0 14px}td{padding:2px 12px 2px 0;vertical-align:top}td:first-child{font-weight:bold;white-space:nowrap}
-      h2{font-size:14px;margin:16px 0 6px;border-bottom:1px solid #999;padding-bottom:2px}pre,.eb{white-space:pre-wrap;font:inherit;margin:4px 0}
+      h2{font-size:14px;margin:16px 0 6px;border-bottom:1px solid #999;padding-bottom:2px}pre{white-space:pre-wrap;font:inherit;margin:4px 0}
+      .eb{white-space:pre-wrap;overflow-wrap:break-word;margin:4px 0}.eb p,.eb h3,.eb pre,.eb blockquote{margin:0;padding:0;font:inherit}.eb h3{font-weight:bold}
+      .eb ul,.eb ol{margin:0;padding-left:1.5em}.eb li.bullet{list-style-type:disc}.eb .ql-align-center{text-align:center}.eb .ql-align-right{text-align:right}
+      .eb .ql-indent-1{padding-left:3em}.eb .ql-indent-2{padding-left:6em}.eb .ql-indent-3{padding-left:9em}.eb .ql-indent-4{padding-left:12em}
       .note{font-size:10px;color:#444}.ev{border:1px solid #bbb;border-left:4px solid #888;padding:6px 8px;margin:0 0 6px;break-inside:avoid}
       .ev.r{border-left-color:#1e88c9}.eh span{float:right;color:#333}.ev img{max-width:60%;max-height:240px;display:block;margin-top:6px}
       footer{margin-top:18px;font-size:10px;color:#555}</style></head><body>
-      <h1>Case ${esc(id)}</h1><div class="sub">External case, limited reading view</div>
-      <table><tr><td>Case number</td><td>${esc(id)}</td></tr>${stars ? `<tr><td>Rating from workshop support (WhS)</td><td>${esc(stars)}</td></tr>` : ''}<tr><td>Attachments</td><td>${esc(attNote)}</td></tr></table>
-      ${summary ? `<h2>(AI) summary</h2><pre>${esc(summary.textContent.trim())}</pre>` : ''}${note ? `<div class="note">${esc(note.textContent.trim())}</div>` : ''}
+      <h1>Case ${esc(id)}</h1>${external ? '<div class="sub">External case, limited reading view</div>' : ''}
+      <table>${rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${cell(v)}</td></tr>`).join('')}</table>
+      ${summary ? `<h2>(AI) summary</h2><pre>${esc(summary.textContent.trim())}</pre>` : ''}${note && note.textContent.trim() ? `<div class="note eb">${richHtml(note)}</div>` : ''}
       <h2>Case communication</h2>${entries.join('') || '<p>No entries.</p>'}
-      <footer>Printed ${esc(new Date().toLocaleString('en-US'))} from XENTRY TIPS Reader with TIPS Exporter. Entry times are from the case history.</footer>
+      <footer>Printed ${esc(new Date().toLocaleString('en-US'))} from XENTRY TIPS Reader with TIPS Exporter.${times ? ' Entry times are from the case history.' : ''}</footer>
       </body></html>`;
   }
   function printCase(dlg, id) {
@@ -258,6 +315,19 @@
     }
     dlg.dataset.tipsxExt = key;
   }
+  // TIPS's own print button on its own cases prints the same page (Shift+click keeps TIPS's own print).
+  function dialogId(dlg) {
+    const v = dlg.querySelector('.casedetail-id')?.textContent.match(/(?:^|\D)(\d{9})(?!\d)/);
+    return v ? v[1] : openId();
+  }
+  document.addEventListener('click', e => {
+    const b = e.target && e.target.closest && e.target.closest('neo-case-detail header button.xy-i-print');
+    if (!b || b.classList.contains('tipsx-ext-print') || e.shiftKey) return;
+    const dlg = b.closest('neo-case-detail'), id = dialogId(dlg);
+    if (!id) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    printCase(dlg, id);
+  }, true);
   function apply() {
     const dlg = document.querySelector('neo-case-detail'); if (!dlg) return;
     if (!isExternal(dlg)) { dlg.querySelectorAll('.tipsx-ext, .tipsx-ext-gap, .tipsx-ext-printwrap').forEach(x => x.remove()); return; }
@@ -278,5 +348,5 @@
   }
   if (document.documentElement) watch(); else document.addEventListener('DOMContentLoaded', watch, { once: true });
   try { window.postMessage({ type: 'tipsx-case-command', action: 'snapshot' }, location.origin); } catch {}
-  globalThis.TipsCaseExternal = Object.freeze({ apply, render, printHtml, _files: files, _seen: seen });
+  globalThis.TipsCaseExternal = Object.freeze({ apply, render, printHtml, richHtml, _files: files, _seen: seen });
 })();
