@@ -95,9 +95,12 @@ TIPS Reader leaves the *Case number* column of the Cases list empty, and an exte
 
 ### External cases: attachments and rating
 
-An external case opens in TIPS Reader's *limited reading view*: no attachments and no WhS rating. TIPS Exporter adds both, the way the Reader shows them on its own cases: each attachment as a *New attachment (…)* entry in the case communication, in date order, with its preview (click to open or download), and the **Rating from workshop support (WhS)** stars under the case summary.
+An external case opens in TIPS Reader's *limited reading view*: no attachments and no WhS rating. TIPS Exporter adds them the way the Reader shows them on its own cases.
 
-The Reader asks TIPS for an external case with your outlet and user, and gets the anonymized view. TIPS Exporter asks once more for the same case without those (`/tips/case-service/api/v1/cases/<number>?lang=en`, the request DiagDesk link also uses), which returns the case with its attachments and rating. One read-only request per opened external case, with your own login. Only the attachments and the rating are shown; nothing else from that answer goes into the page.
+- **Rating:** the **Rating from workshop support (WhS)** stars appear under the case summary. The rating already comes with the case the Reader loaded, so no extra request is made.
+- **Attachments:** click **Load attachments** under the summary. Each file then appears as a *New attachment (…)* entry in the case communication at the time it was uploaded, with its preview (click to open or download). The limited view prints one date on every entry; the real times come from the case history the Reader already loaded.
+
+**The one extra request.** The Reader asks TIPS for an external case with your outlet and user, and gets the anonymized view, which has no attachments. **Load attachments** asks once more for the same case without those (`/tips/case-service/api/v1/cases/<number>?lang=en`, the request DiagDesk link also uses), which returns the case with its attachments. The Reader never makes this request itself, so it is only sent when you click, once per case until the tab is reloaded. Read-only, with your own login. Only the attachment list is kept from the answer; nothing else from it goes into the page.
 
 ## Shared index folder
 

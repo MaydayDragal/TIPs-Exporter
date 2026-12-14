@@ -25,67 +25,88 @@ function env(url, body, respond) {
   return { dom, w, doc: w.document, calls };
 }
 const sendCase = (w, id, query = 'lang=en&area=WS&uid=U1&currentOutlet=O1') => w.postMessage({ type: 'tipsx-case-data', kind: 'record', record: { url: `https://xentry.mercedes-benz.com/tips/case-service/api/v1/cases/${id}?${query}`, method: 'GET', status: 200, response: { state: 'json', value: {} } } });
+// What the Reader itself loaded for the case (the anonymized view): rating and history with real times.
+const HISTORY = [
+  { type: 100, creationDate: '2024-10-07T13:13:00Z' }, { type: 101, creationDate: '2024-10-07T13:19:00Z' },
+  { type: 200, creationDate: '2024-10-08T20:01:00Z' }, { type: 107, creationDate: '2024-10-20T10:00:00Z' }];
+const sendReader = (w, id, value = { id: Number(id), anonymized: true, attachments: [], rating: { wsRating: 3, whsRating: 4 }, history: { messages: HISTORY } }) =>
+  w.postMessage({ type: 'tipsx-case-data', kind: 'record', record: { url: `https://xentry.mercedes-benz.com/tips/case-service/api/v1/cases/${id}?lang=en&area=WS&uid=U1&currentOutlet=O1`, method: 'GET', status: 200, response: { state: 'json', value } } });
+const LIST = `${bubble('speech-bubble-right', 'Feedback, Workshop->WhS', '10/1/24')}${bubble('speech-bubble', 'Message workshop->WhS', '10/1/24')}`;
+const PAGE = EXT.replace(/<div class="list">[\s\S]*$/, `<div class="list">${LIST}</div></div></neo-case-chat></neo-case-detail>`);
+const click = async doc => { doc.querySelector('.tipsx-ext-load').click(); await tick(); };
 
-test('rating and attachments appear on an external case, styled like the Reader\'s own', async () => {
-  const { dom, doc, calls } = env('https://xentry.mercedes-benz.com/tips-reader/search/cases/246094367', EXT);
-  await tick();
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].u, 'https://xentry.mercedes-benz.com/tips/case-service/api/v1/cases/246094367?lang=en', 'the plain case address');
-  assert.equal(calls[0].o.credentials, 'include');
+test('rating shows from what the Reader loaded, with no request of its own', async () => {
+  const { dom, w, doc, calls } = env('https://xentry.mercedes-benz.com/tips-reader/search/cases/246094367', PAGE);
+  sendReader(w, '246094367'); await tick();
+  assert.equal(calls.length, 0, 'no request until the button is clicked');
   const rating = doc.querySelector('.tipsx-ext-rating');
   assert(rating, 'rating shown'); assert.equal(rating.querySelector('b').textContent, 'Rating from workshop support (WhS):');
   assert.equal(rating.querySelectorAll('.pi-star-fill').length, 3); assert.equal(rating.querySelectorAll('.pi-star').length, 2);
   assert(rating.hasAttribute('_ngcontent-ng-c1'), 'uses the Reader\'s style scope');
-  const atts = [...doc.querySelectorAll('.tipsx-ext-att')];
-  assert.equal(atts.length, 3);
-  assert.equal(atts[0].querySelector('strong').textContent, 'New attachment (photo.jpg)', 'newest first');
-  assert(atts[0].classList.contains('speech-bubble'), 'support upload on the left');
-  assert(atts[0].querySelector('img.bigpic'), 'image preview');
-  assert.equal(atts[0].querySelector('.ql-editor').textContent, 'from support');
-  assert(atts.find(b => /report\.pdf/.test(b.textContent)).classList.contains('speech-bubble-right'), 'workshop upload on the right');
-  assert(atts.find(b => /report\.pdf/.test(b.textContent)).querySelector('.xy-i-pdf'));
-  // in date order among the Reader's own entries (newest first): 10/20 > photo 10/14 > report 10/7 > 10/1
-  const order = [...doc.querySelectorAll('.list > .speech-bubble, .list > .speech-bubble-right')].map(b => b.querySelector('strong').textContent);
-  assert(order.indexOf('New attachment (report.pdf)') < order.indexOf('Message workshop->WhS'));
-  assert(order.indexOf('New attachment (photo.jpg)') > order.indexOf('Case closed at WhS'));
+  assert.equal(doc.querySelector('.tipsx-ext-load').textContent, 'Load attachments');
+  assert.equal(doc.querySelector('.tipsx-ext-att'), null);
   dom.window.close();
 });
-test('untrusted values stay text; links only to the XENTRY attachment service', async () => {
-  const { dom, doc } = env('https://xentry.mercedes-benz.com/tips-reader/search/cases/246094367', EXT);
-  await tick();
+test('Load attachments: one request, entries placed at their real time among the Reader\'s entries', async () => {
+  const { dom, w, doc, calls } = env('https://xentry.mercedes-benz.com/tips-reader/search/cases/246094367', PAGE);
+  sendReader(w, '246094367'); await tick();
+  await click(doc);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].u, 'https://xentry.mercedes-benz.com/tips/case-service/api/v1/cases/246094367?lang=en', 'the plain case address');
+  assert.equal(calls[0].o.credentials, 'include');
+  // shown entries newest first: Feedback (10/20), Message (10/7 13:19); photo 10/14 between them, report 10/7 13:17 below
+  const order = [...doc.querySelectorAll('.list > .speech-bubble, .list > .speech-bubble-right')].map(b => b.querySelector('strong').textContent);
+  assert.deepEqual(order.slice(0, 3), ['Feedback, Workshop->WhS', 'New attachment (photo.jpg)', 'Message workshop->WhS'], order.join(' | '));
+  assert(order.indexOf('New attachment (report.pdf)') > order.indexOf('Message workshop->WhS'), order.join(' | '));
+  const photo = [...doc.querySelectorAll('.tipsx-ext-att')].find(b => /photo/.test(b.textContent));
+  assert(photo.classList.contains('speech-bubble'), 'support upload on the left'); assert(photo.querySelector('img.bigpic'));
+  assert.equal(photo.querySelector('.ql-editor').textContent, 'from support');
+  const report = [...doc.querySelectorAll('.tipsx-ext-att')].find(b => /report\.pdf/.test(b.textContent));
+  assert(report.classList.contains('speech-bubble-right')); assert(report.querySelector('.xy-i-pdf'));
+  assert.match(doc.querySelector('.tipsx-ext-files').textContent, /3 attachments shown/);
+  assert.equal(doc.querySelector('.tipsx-ext-load'), null, 'button gone once loaded');
+  dom.window.close();
+});
+test('untrusted values stay text; links only to the XENTRY attachment service; nothing else shown', async () => {
+  const { dom, w, doc } = env('https://xentry.mercedes-benz.com/tips-reader/search/cases/246094367', PAGE);
+  sendReader(w, '246094367'); await tick(); await click(doc);
   assert.equal(doc.querySelectorAll('img[src="x"]').length, 0);
   assert.equal(doc.querySelector('.tipsx-ext-att b'), null);
   for (const a of doc.querySelectorAll('.tipsx-ext a[href]')) assert(a.href.startsWith('https://xentry.mercedes-benz.com/ats/'), a.href);
-  assert(!doc.body.textContent.includes('Jane Doe') && !doc.body.textContent.includes('secret text'), 'nothing else from the case is shown');
+  assert(!doc.body.textContent.includes('Jane Doe') && !doc.body.textContent.includes('secret text'));
   dom.window.close();
 });
-test('opened from the list (no number in the address): uses the case the Reader loaded', async () => {
-  const { dom, w, doc, calls } = env('https://xentry.mercedes-benz.com/tips-reader/search/cases/', EXT);
-  sendCase(w, '246094367'); await tick();
-  assert.equal(calls.length, 1); assert.match(calls[0].u, /cases\/246094367\?lang=en$/);
+test('opened from the list (no number in the address); reopening the case does not ask TIPS again', async () => {
+  const { dom, w, doc, calls } = env('https://xentry.mercedes-benz.com/tips-reader/search/cases/', PAGE);
+  sendReader(w, '246094367'); await tick(); await click(doc);
+  assert.match(calls[0].u, /cases\/246094367\?lang=en$/);
   assert.equal(doc.querySelectorAll('.tipsx-ext-att').length, 3);
-  dom.window.close();
-});
-test('the Reader re-drawing its chat gets the entries back, without asking TIPS again', async () => {
-  const { dom, doc, calls } = env('https://xentry.mercedes-benz.com/tips-reader/search/cases/246094367', EXT);
-  await tick();
-  doc.querySelectorAll('.tipsx-ext').forEach(x => x.remove()); await tick();
-  assert.equal(doc.querySelectorAll('.tipsx-ext-att').length, 3);
-  assert.equal(doc.querySelectorAll('.tipsx-ext-rating').length, 1);
+  doc.querySelectorAll('.tipsx-ext, .tipsx-ext-gap').forEach(x => x.remove()); sendReader(w, '246094367'); await tick();
+  assert.equal(doc.querySelectorAll('.tipsx-ext-att').length, 3, 'shown again from the earlier answer');
   assert.equal(calls.length, 1);
   dom.window.close();
 });
-test('the Reader\'s own cases are left alone (no request)', async () => {
+test('without matching history times the attachments still show, after the Reader\'s entries', async () => {
+  const { dom, w, doc } = env('https://xentry.mercedes-benz.com/tips-reader/search/cases/246094367', PAGE);
+  sendReader(w, '246094367', { id: 246094367, rating: null, history: { messages: [] } }); await tick(); await click(doc);
+  const order = [...doc.querySelectorAll('.list > .speech-bubble, .list > .speech-bubble-right')].map(b => b.querySelector('strong').textContent);
+  assert.deepEqual(order.slice(0, 2), ['Feedback, Workshop->WhS', 'Message workshop->WhS']);
+  assert.equal(order.length, 5); assert.equal(doc.querySelector('.tipsx-ext-rating'), null);
+  dom.window.close();
+});
+test('the Reader\'s own cases are left alone', async () => {
   const own = '<neo-case-detail><neo-case-chat><div><div class="casedetail-header"><div class="casedetail-vehicle"><span>Vehicle</span></div><div class="casedetail-id"><span>Case number</span><span>247036239</span></div></div></div></neo-case-chat></neo-case-detail>';
-  const { dom, doc, calls } = env('https://xentry.mercedes-benz.com/tips-reader/search/cases/247036239', own);
-  await tick();
+  const { dom, w, doc, calls } = env('https://xentry.mercedes-benz.com/tips-reader/search/cases/247036239', own);
+  sendReader(w, '247036239'); await tick();
   assert.equal(calls.length, 0); assert.equal(doc.querySelector('.tipsx-ext'), null);
   dom.window.close();
 });
-test('TIPS refusing the request: nothing shown, no retry loop', async () => {
-  const { dom, doc, calls } = env('https://xentry.mercedes-benz.com/tips-reader/search/cases/246094367', EXT, () => ({ status: 500, body: null }));
-  await tick(); await tick();
-  assert.equal(calls.length, 1); assert.equal(doc.querySelector('.tipsx-ext'), null);
+test('TIPS refusing the request: message and Try again, no retry loop', async () => {
+  const { dom, w, doc, calls } = env('https://xentry.mercedes-benz.com/tips-reader/search/cases/246094367', PAGE, () => ({ status: 500, body: null }));
+  sendReader(w, '246094367'); await tick(); await click(doc); await tick();
+  assert.equal(calls.length, 1); assert.equal(doc.querySelector('.tipsx-ext-att'), null);
+  assert.match(doc.querySelector('.tipsx-ext-files').textContent, /could not be loaded: TIPS answered 500/);
+  assert.equal(doc.querySelector('.tipsx-ext-load').textContent, 'Try again');
   dom.window.close();
 });
 
