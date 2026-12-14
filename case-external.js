@@ -214,7 +214,12 @@
       const img = b.querySelector('tn-attachment-preview img.bigpic, .tipsx-ext-att img.bigpic');
       const src = img ? safeLink(img.getAttribute('src')) : '';
       const html = body ? richHtml(body) : '';
-      return `<div class="ev${b.classList.contains('speech-bubble-right') ? ' r' : ''}"><div class="eh"><b>${esc(label)}</b>${who ? ' - ' + esc(who) : ''}<span>${esc(when)}</span></div>`
+      // A short entry is kept on one page; a long one (about a page tall) flows across pages, or it would be pushed
+      // whole to the next page and leave the rest of this one empty.
+      const text = body ? body.textContent : '';
+      const lines = (body ? body.querySelectorAll('p, li, br').length : 0) + (text.match(/\n/g) || []).length;
+      const long = text.length > 1200 || lines > 20;
+      return `<div class="ev${b.classList.contains('speech-bubble-right') ? ' r' : ''}${long ? ' long' : ''}"><div class="eh"><b>${esc(label)}</b>${who ? ' - ' + esc(who) : ''}<span>${esc(when)}</span></div>`
         + (body && body.textContent.trim() ? `<div class="eb">${html}</div>` : '')
         + (src ? `<img src="${esc(src)}" alt="">` : '') + '</div>';
     });
@@ -244,7 +249,8 @@
       .eb{white-space:pre-wrap;overflow-wrap:break-word;margin:4px 0}.eb p,.eb h3,.eb pre,.eb blockquote{margin:0;padding:0;font:inherit}.eb h3{font-weight:bold}
       .eb ul,.eb ol{margin:0;padding-left:1.5em}.eb li.bullet{list-style-type:disc}.eb .ql-align-center{text-align:center}.eb .ql-align-right{text-align:right}
       .eb .ql-indent-1{padding-left:3em}.eb .ql-indent-2{padding-left:6em}.eb .ql-indent-3{padding-left:9em}.eb .ql-indent-4{padding-left:12em}
-      .note{font-size:10px;color:#444}.ev{border:1px solid #bbb;border-left:4px solid #888;padding:6px 8px;margin:0 0 6px;break-inside:avoid}
+      .note{font-size:10px;color:#444}.ev{border:1px solid #bbb;border-left:4px solid #888;padding:6px 8px;margin:0 0 6px;break-inside:avoid}.ev.long{break-inside:auto}
+      .eh{break-after:avoid}.eb p,.eb li{orphans:3;widows:3}
       .ev.r{border-left-color:#1e88c9}.eh span{float:right;color:#333}.ev img{max-width:60%;max-height:240px;display:block;margin-top:6px}
       footer{margin-top:18px;font-size:10px;color:#555}</style></head><body>
       <h1>Case ${esc(id)}</h1>${external ? '<div class="sub">External case, limited reading view</div>' : ''}
