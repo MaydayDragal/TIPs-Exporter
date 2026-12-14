@@ -11,6 +11,7 @@
  * Order: the limited view prints every entry under one date, but the history the Reader loaded has the real time of
  * each entry. The entries it shows are the history's workshop-facing types, newest first, so each shown entry gets its
  * real time and each attachment goes in at its own time.
+ * Print: a print button in the dialog's toolbar (TIPS has one only on its own cases) prints the case as shown.
  * Page data is untrusted: text goes in as text, links only to the XENTRY attachment service (/ats/). */
 (() => {
   'use strict';
@@ -152,6 +153,81 @@
     return times.some(isNaN) ? null : times;
   }
 
+  // ------------------------------------------------------------------ print
+  // A print button in the case dialog's toolbar, as TIPS has on its own cases. Prints what the dialog shows (with the
+  // rating and any loaded attachments), each entry at its real time, through the browser's print dialog.
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const longDate = t => { const d = new Date(t); return isNaN(d) ? '' : d.toLocaleString('en-US', { month: 'numeric', day: 'numeric', year: '2-digit', hour: 'numeric', minute: '2-digit' }); };
+  function printHtml(dlg, id) {
+    const header = dlg.querySelector('.casedetail-header');
+    const block = header ? header.parentElement : dlg;
+    const summary = block.querySelector('pre'), note = block.querySelector('.editor-output');
+    const value = ratingOf(id), f = files.get(id);
+    const reader = [...dlg.querySelectorAll('.speech-bubble, .speech-bubble-right')].filter(b => !b.classList.contains('tipsx-ext'));
+    const times = entryTimes(id, reader);
+    const all = [...dlg.querySelectorAll('.speech-bubble, .speech-bubble-right')];
+    const entries = all.map(b => {
+      const head = b.firstElementChild, strong = head && head.querySelector('strong');
+      const label = strong ? strong.textContent.trim() : '';
+      const spans = head ? [...head.children].filter(x => x.tagName === 'SPAN') : [];
+      const who = spans[0] ? spans[0].textContent.replace(label, '').replace(/^\s*-\s*/, '').trim() : '';
+      const i = reader.indexOf(b);
+      const when = i >= 0 && times ? longDate(times[i]) : (spans.length > 1 ? spans[spans.length - 1].textContent.trim() : '');
+      const body = b.querySelector('.ql-editor');
+      const img = b.classList.contains('tipsx-ext') ? b.querySelector('img.bigpic') : null;
+      const src = img ? safeLink(img.getAttribute('src')) : '';
+      return `<div class="ev${b.classList.contains('speech-bubble-right') ? ' r' : ''}"><div class="eh"><b>${esc(label)}</b>${who ? ' – ' + esc(who) : ''}<span>${esc(when)}</span></div>`
+        + (body && body.textContent.trim() ? `<div class="eb">${esc(body.textContent.trim())}</div>` : '')
+        + (src ? `<img src="${esc(src)}" alt="">` : '') + '</div>';
+    });
+    const stars = value != null ? '★'.repeat(value) + '☆'.repeat(5 - value) + ` (${value} of 5)` : '';
+    const attNote = !f ? 'Attachments were not loaded. Use “Load attachments” before printing to include them.'
+      : f.state === 'ready' ? (f.attachments.length ? `${f.attachments.length} attachment${f.attachments.length > 1 ? 's' : ''}, listed in the case communication.` : 'This case has no attachments.') : 'Attachments were not loaded.';
+    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Case ${esc(id)}</title><style>
+      body{font:12px/1.45 Arial,sans-serif;color:#000;margin:16mm 14mm}h1{font-size:18px;margin:0 0 4px}.sub{color:#444;margin-bottom:12px}
+      table{border-collapse:collapse;margin:8px 0 14px}td{padding:2px 12px 2px 0;vertical-align:top}td:first-child{font-weight:bold;white-space:nowrap}
+      h2{font-size:14px;margin:16px 0 6px;border-bottom:1px solid #999;padding-bottom:2px}pre,.eb{white-space:pre-wrap;font:inherit;margin:4px 0}
+      .note{font-size:10px;color:#444}.ev{border:1px solid #bbb;border-left:4px solid #888;padding:6px 8px;margin:0 0 6px;break-inside:avoid}
+      .ev.r{border-left-color:#1e88c9}.eh span{float:right;color:#333}.ev img{max-width:60%;max-height:240px;display:block;margin-top:6px}
+      footer{margin-top:18px;font-size:10px;color:#555}</style></head><body>
+      <h1>Case ${esc(id)}</h1><div class="sub">External case, limited reading view</div>
+      <table><tr><td>Case number</td><td>${esc(id)}</td></tr>${stars ? `<tr><td>Rating from workshop support (WhS)</td><td>${esc(stars)}</td></tr>` : ''}<tr><td>Attachments</td><td>${esc(attNote)}</td></tr></table>
+      ${summary ? `<h2>(AI) summary</h2><pre>${esc(summary.textContent.trim())}</pre>` : ''}${note ? `<div class="note">${esc(note.textContent.trim())}</div>` : ''}
+      <h2>Case communication</h2>${entries.join('') || '<p>No entries.</p>'}
+      <footer>Printed ${esc(new Date().toLocaleString('en-US'))} from XENTRY TIPS Reader with TIPS Exporter. Entry times are from the case history.</footer>
+      </body></html>`;
+  }
+  function printCase(dlg, id) {
+    const frame = document.createElement('iframe');
+    frame.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0';
+    frame.setAttribute('aria-hidden', 'true');
+    frame.srcdoc = printHtml(dlg, id);
+    frame.onload = () => {
+      const w = frame.contentWindow;
+      const done = () => setTimeout(() => frame.remove(), 1000);
+      // let images (photos) load first, at most 5 seconds
+      const imgs = [...frame.contentDocument.images].filter(i => !i.complete);
+      Promise.race([Promise.all(imgs.map(i => new Promise(r => { i.onload = i.onerror = r; }))), new Promise(r => setTimeout(r, 5000))])
+        .then(() => { try { w.focus(); w.addEventListener('afterprint', done, { once: true }); w.print(); } catch { done(); } });
+    };
+    document.body.appendChild(frame);
+  }
+  function printButton(doc, dlg, id) {
+    const bar = dlg.querySelector('header > div > div.xy-d-flex:not(.xy-flex-column)') || dlg.querySelector('header .xy-i-close')?.closest('div.xy-d-flex');
+    if (!bar) return;
+    const existing = bar.querySelector('.tipsx-ext-print');
+    if (existing) { existing.dataset.caseId = id; return; }
+    const ref = bar.querySelector('button') || bar;
+    const el = scoped(doc, ref);
+    const wrap = el('div', 'xy-position-relative xy-d-inline-block tipsx-ext-printwrap');
+    const b = el('button', 'xy-button-reset xy-i-print xy-i-md xy-p-1 xy-themed-state-transparent-primary tipsx-ext-print');
+    b.type = 'button'; b.title = 'Print this case (TIPS Exporter)'; b.setAttribute('aria-label', 'Print this case');
+    b.dataset.caseId = id;
+    b.addEventListener('click', e => { e.stopPropagation(); const d = doc.querySelector('neo-case-detail'); if (d) printCase(d, b.dataset.caseId); });
+    wrap.appendChild(b);
+    bar.insertBefore(wrap, bar.firstChild);
+  }
+
   function expectedCount(dlg, id) {
     const f = files.get(id);
     return (ratingOf(id) != null && !tipsRating(dlg) ? 1 : 0) + 1 + (f && f.state === 'ready' && !dlg.querySelector('tn-attachment-preview') ? f.attachments.length : 0);
@@ -183,9 +259,11 @@
     dlg.dataset.tipsxExt = key;
   }
   function apply() {
-    const dlg = document.querySelector('neo-case-detail'); if (!dlg || !isExternal(dlg)) return;
+    const dlg = document.querySelector('neo-case-detail'); if (!dlg) return;
+    if (!isExternal(dlg)) { dlg.querySelectorAll('.tipsx-ext, .tipsx-ext-gap, .tipsx-ext-printwrap').forEach(x => x.remove()); return; }
     const id = openId(); if (!id) return;
     render(document, dlg, id);
+    printButton(document, dlg, id);
   }
 
   let timer = 0, busy = false;
@@ -194,11 +272,11 @@
     timer = setTimeout(() => { timer = 0; busy = true; try { apply(); } catch {} finally { busy = false; } }, 200);
   }
   function watch() {
-    new MutationObserver(muts => { if (!busy && muts.some(m => !(m.target.closest && m.target.closest('.tipsx-ext')))) schedule(); })
+    new MutationObserver(muts => { if (!busy && muts.some(m => !(m.target.closest && m.target.closest('.tipsx-ext, .tipsx-ext-printwrap')))) schedule(); })
       .observe(document.documentElement, { childList: true, subtree: true });
     schedule();
   }
   if (document.documentElement) watch(); else document.addEventListener('DOMContentLoaded', watch, { once: true });
   try { window.postMessage({ type: 'tipsx-case-command', action: 'snapshot' }, location.origin); } catch {}
-  globalThis.TipsCaseExternal = Object.freeze({ apply, render, _files: files, _seen: seen });
+  globalThis.TipsCaseExternal = Object.freeze({ apply, render, printHtml, _files: files, _seen: seen });
 })();

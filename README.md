@@ -100,6 +100,8 @@ An external case opens in TIPS Reader's *limited reading view*: no attachments a
 - **Rating:** the **Rating from workshop support (WhS)** stars appear under the case summary. The rating already comes with the case the Reader loaded, so no extra request is made.
 - **Attachments:** click **Load attachments** under the summary. Each file then appears as a *New attachment (…)* entry in the case communication at the time it was uploaded, with its preview (click to open or download). The limited view prints one date on every entry; the real times come from the case history the Reader already loaded.
 
+- **Print:** the print button at the top right of the case (TIPS shows one only on its own cases) prints the case as shown: case number, rating, summary and every communication entry at its real time, with loaded attachments listed and photos included. Click **Load attachments** first to include them.
+
 **The one extra request.** The Reader asks TIPS for an external case with your outlet and user, and gets the anonymized view, which has no attachments. **Load attachments** asks once more for the same case without those (`/tips/case-service/api/v1/cases/<number>?lang=en`, the request DiagDesk link also uses), which returns the case with its attachments. The Reader never makes this request itself, so it is only sent when you click, once per case until the tab is reloaded. Read-only, with your own login. Only the attachment list is kept from the answer; nothing else from it goes into the page.
 
 ## Shared index folder

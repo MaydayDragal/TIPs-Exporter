@@ -110,6 +110,40 @@ test('TIPS refusing the request: message and Try again, no retry loop', async ()
   dom.window.close();
 });
 
+const TOOLBAR = '<header><div><div class="xy-d-flex xy-flex-column"><h2>Case communication</h2></div><div class="xy-d-flex"><xy-c-spinner><div><button _ngcontent-ng-c9="" class="xy-i-info"></button></div></xy-c-spinner><xy-c-spinner><div><button class="xy-i-close"></button></div></xy-c-spinner></div></div></header>';
+test('print: a print button in the dialog toolbar, printing the case as shown with real times', async () => {
+  const page = PAGE.replace('<header><h2>Case communication</h2></header>', TOOLBAR);
+  const { dom, w, doc } = env('https://xentry.mercedes-benz.com/tips-reader/search/cases/246094367', page);
+  sendReader(w, '246094367'); await tick(); await click(doc);
+  const b = doc.querySelector('header .tipsx-ext-print');
+  assert(b, 'print button shown'); assert(b.classList.contains('xy-i-print')); assert(b.hasAttribute('_ngcontent-ng-c9'));
+  assert.equal(b.closest('.xy-d-flex').firstElementChild, b.parentElement, 'first in the toolbar, like TIPS');
+  const html = w.TipsCaseExternal.printHtml(doc.querySelector('neo-case-detail'), '246094367');
+  assert.match(html, /<h1>Case 246094367<\/h1>/);
+  assert.match(html, /★★★☆☆ \(3 of 5\)/);
+  assert.match(html, /3 attachments, listed in the case communication/);
+  assert.match(html, /<pre>summary<\/pre>/);
+  assert(html.indexOf('Feedback, Workshop-&gt;WhS') < html.indexOf('New attachment (photo.jpg)'));
+  assert.match(html, /10\/20\/24, \d+:00 [AP]M/, 'real time of the Feedback entry, not the 10\/1\/24 the view prints');
+  assert(!/<img src=x/.test(html) && html.includes('&lt;img src=x onerror=alert(1)&gt;'), 'escaped');
+  for (const m of html.matchAll(/<img src="([^"]*)"/g)) assert(m[1].startsWith('https://xentry.mercedes-benz.com/ats/'));
+  // clicking prints through a hidden frame
+  b.click();
+  const frame = doc.querySelector('iframe'); assert(frame, 'print frame');
+  dom.window.close();
+});
+test('print: no button and nothing left over on the Reader\'s own cases', async () => {
+  const page = PAGE.replace('<header><h2>Case communication</h2></header>', TOOLBAR);
+  const { dom, w, doc } = env('https://xentry.mercedes-benz.com/tips-reader/search/cases/246094367', page);
+  sendReader(w, '246094367'); await tick();
+  assert(doc.querySelector('.tipsx-ext-print'));
+  // the Reader reuses the dialog for one of its own cases
+  doc.querySelector('.casedetail-header').innerHTML = '<div class="casedetail-vehicle"><span>Vehicle</span></div>'; await tick();
+  assert.equal(doc.querySelector('.tipsx-ext-print'), null);
+  assert.equal(doc.querySelector('.tipsx-ext'), null);
+  dom.window.close();
+});
+
 (async () => {
   for (const [name, fn] of tests) {
     try { await fn(); console.log('PASS ' + name); } catch (e) { console.log('FAIL ' + name + ': ' + (e && e.stack || e)); }
