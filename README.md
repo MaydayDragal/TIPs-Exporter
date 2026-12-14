@@ -4,6 +4,8 @@ TIPS Exporter keeps a local library of XENTRY TIPS LIs and attachments up to dat
 
 **Contents:** [Install](#install) · [Case Inspector](#case-inspector) · [Shared index folder](#shared-index-folder) · [Saved documents folder](#saved-documents-folder-and-verification) · [LI Library layout](#li-library-layout) · [On the TIPS page](#on-the-tips-page-last-sync-and-refresh) · [What a sync requests](#what-a-sync-requests-from-tips) · [Attachments from earlier versions](#attachments-from-earlier-versions) · [Download LI documents](#download-li-documents) · [PDF scrubbing](#automatic-pdf-scrubbing) · [Bulk export](#advanced-bulk-export) · [Troubleshooting](#troubleshooting) · [For developers](#for-developers)
 
+**Version 1.23.0:** the Cases list fills its empty **Case number** column for every case, and an open case shows its number under *Case communication* in the case header. The number comes from what TIPS already sent to the page (the case's own id); no extra requests. TIPS leaves the column empty for external (anonymized) cases.
+
 **Version 1.22.4:** folder access that Chrome resets (after a restart, or when the last extension page closes unless *Allow on every visit* was chosen) is renewed with one click: Library shows **Allow folder access**, which opens a small window that asks for the index and documents folders and resumes saving the index. Choose *Allow on every visit* when Chrome asks so it does not ask again. Also, automatic sync catches up as soon as a TIPS tab that Chrome put to sleep in the background is shown again (Chrome freezes or discards background tabs to save energy and memory, and a sleeping tab cannot run the 10-minute check). Every timer check now records its outcome, so *automatic sync overdue* names the reason: tab asleep, no TIPS tab open, documents folder needs access, TIPS busy, or the background timer not running.
 
 **Version 1.22.3:** automatic library sync no longer stops after the sync when TIPS opens if the index folder needs access again (for example after a Chrome restart); progress is kept in Chrome until access returns. The sync indicator turns amber and says *automatic sync overdue* (with the reason when known) instead of staying green when two intervals pass without a sync.
@@ -84,6 +86,11 @@ Bodies must be JSON and no larger than 256 KiB. The observer reads at most 16 bo
 Headers/cookies are not collected. Named authentication fields, bearer strings and signed URL parameters are redacted before the page bridge and again at the viewer boundary. This is **not a general personal-data scrubber**: case text, names, vehicle identifiers and other personal information may remain in copied/exported JSON. Captures stay in this tab's memory until you explicitly export/copy them; reload or tab closure clears them.
 
 The Inspector can only show information XENTRY returns to your browser. It cannot retrieve backend-only messages or fields withheld by the server. The initial schemas are heuristic because saved HTML/MHTML does not include the original API response bodies. Live XENTRY verification is still required to confirm actual rating/message field names.
+
+
+### Case numbers
+
+TIPS Reader leaves the *Case number* column of the Cases list empty, and the case dialog shows no number. TIPS Exporter fills both in from the case id in the responses TIPS already sent to the tab (the case search hits and the case the Reader opened), via the same passive page observer as the Case Inspector. It writes only the 9-digit number, as text, and leaves a cell alone when TIPS fills it itself. Pausing capture in the Case Inspector also stops new numbers from appearing.
 
 ## Shared index folder
 
